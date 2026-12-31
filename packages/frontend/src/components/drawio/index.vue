@@ -97,23 +97,28 @@ const onDrawioMessage = (event: MessageEvent): void => {
 }
 
 watch(
-  () => currentFile.value?.pathname,
-  (nextPath) => {
-    if (currentFile.value?.isDrawing && nextPath && nextPath !== lastLoadedPath) {
+  () => [currentFile.value?.pathname, currentFile.value?.isDrawing],
+  ([nextPath, isDrawing]) => {
+    if (!isDrawing) return
+    if (!iframeSrc.value) {
+      void initEngine()
+    } else if (nextPath && nextPath !== lastLoadedPath) {
       void postActiveDiagram()
     }
   }
 )
 
 watch(theme, () => {
-  if (iframeSrc.value) {
+  if (iframeSrc.value && currentFile.value?.isDrawing) {
     void initEngine()
   }
 })
 
 onMounted(() => {
   window.addEventListener('message', onDrawioMessage)
-  void initEngine()
+  if (currentFile.value?.isDrawing) {
+    void initEngine()
+  }
 })
 
 onBeforeUnmount(() => {

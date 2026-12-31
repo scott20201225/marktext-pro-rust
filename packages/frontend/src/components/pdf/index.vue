@@ -46,9 +46,22 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes
 }
 
+async function ensureEngineBaseUrl(): Promise<string> {
+  if (engineBaseUrl.value) return engineBaseUrl.value
+  try {
+    const base = (await window.electron.ipcRenderer.invoke('mt::web-engines::base-url')) as string | null
+    if (base) engineBaseUrl.value = base
+  } catch {
+    return ''
+  }
+  return engineBaseUrl.value
+}
+
 async function loadActivePdf(): Promise<void> {
   const filePath = currentFile.value?.isPdf ? currentFile.value.pathname : ''
-  if (!filePath || !engineBaseUrl.value) return
+  if (!filePath) return
+  const base = await ensureEngineBaseUrl()
+  if (!base) return
   try {
     const b64 = await coreDispatch<string>('fs.readBase64', { path: filePath })
     revokeBlobUrl()
@@ -56,7 +69,7 @@ async function loadActivePdf(): Promise<void> {
     currentBlobUrl = URL.createObjectURL(blob)
     const dark = document.body.classList.contains('dark') ? '1' : '0'
     const lang = encodeURIComponent(language.value || 'zh-CN')
-    iframeSrc.value = `${engineBaseUrl.value}/pdfjs/web/viewer.html?file=${encodeURIComponent(currentBlobUrl)}&dark=${dark}&lang=${lang}`
+    iframeSrc.value = `${base}/pdfjs/web/viewer.html?file=${encodeURIComponent(currentBlobUrl)}&dark=${dark}&lang=${lang}`
   } catch (err) {
     showNotice({ type: 'error', message: `打开 PDF 失败: ${String(err)}` })
   }
@@ -72,18 +85,8 @@ watch(
 )
 
 onMounted(async () => {
-  try {
-    const base = (await window.electron.ipcRenderer.invoke('mt::web-engines::base-url')) as string | null
-    if (base) {
-      engineBaseUrl.value = base
-      if (currentFile.value?.isPdf) {
-        await loadActivePdf()
-      } else {
-        iframeSrc.value = `${base}/pdfjs/web/viewer.html`
-      }
-    }
-  } catch {
-    iframeSrc.value = ''
+  if (currentFile.value?.isPdf) {
+    await loadActivePdf()
   }
 })
 
