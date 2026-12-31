@@ -1,9 +1,9 @@
 import {
   GitError,
-  GitErrorRegexes,
-  parseError,
-  parseBadConfigValueErrorInfo
+  GitErrorRegexes
 } from 'dugite/build/lib/errors'
+import { parseError } from 'dugite/build/lib/parse-error'
+import { parseBadConfigValueErrorInfo } from 'dugite/build/lib/parse-bad-config-value-error-info'
 import { ipcRenderer } from './electron'
 
 export { GitError, GitErrorRegexes, parseError, parseBadConfigValueErrorInfo }

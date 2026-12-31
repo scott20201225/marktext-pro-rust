@@ -77,6 +77,8 @@ const config: webpack.Configuration = {
       electron$: path.resolve(__dirname, 'shims-web/electron.ts'),
       dugite$: path.resolve(__dirname, 'shims-web/dugite.ts'),
       'dugite/build/lib/errors$': path.join(marktextProDesktopNodeModules, 'dugite/build/lib/errors.js'),
+      'dugite/build/lib/parse-error$': path.join(marktextProDesktopNodeModules, 'dugite/build/lib/parse-error.js'),
+      'dugite/build/lib/parse-bad-config-value-error-info$': path.join(marktextProDesktopNodeModules, 'dugite/build/lib/parse-bad-config-value-error-info.js'),
       keytar$: path.resolve(__dirname, 'shims-web/keytar.ts'),
       fs$: path.resolve(__dirname, 'shims-web/fs.ts'),
       'fs/promises$': path.resolve(__dirname, 'shims-web/fs-promises.ts'),

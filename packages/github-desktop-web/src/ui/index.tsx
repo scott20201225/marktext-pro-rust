@@ -1,3 +1,4 @@
+import '../../shims-web/globals-polyfill.js'
 import '../lib/logging/renderer/install'
 
 import * as React from 'react'
