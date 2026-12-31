@@ -13,5 +13,25 @@
       </array>
     </dict>
   </array>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>MarkText Pro 需要访问“文稿”文件夹以打开工作区、读写笔记及克隆和管理 Git 仓库。</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>MarkText Pro 需要访问“下载”文件夹以打开、导入和保存文件。</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>MarkText Pro 需要访问“桌面”文件夹以打开、导入和保存文件。</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>MarkText Pro 需要屏幕录制权限以捕获屏幕画面和支持截图与贴图功能。</string>
+  <key>NSCameraUsageDescription</key>
+  <string>MarkText Pro 需要访问摄像头以支持相关媒体功能。</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>MarkText Pro 需要访问麦克风以支持语音与音频录制功能。</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>MarkText Pro 需要访问音频捕获以支持录屏与音频录制功能。</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>MarkText Pro 需要访问本地网络以连接 SSH/SFTP 终端服务器及局域网共享服务。</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>MarkText Pro 需要 Apple Events 权限以支持自动化和多应用协同。</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>MarkText Pro 需要辅助功能权限以支持全局快捷键与跨应用截图贴图协同。</string>
 </dict>
 </plist>

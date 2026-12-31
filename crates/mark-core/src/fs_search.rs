@@ -130,11 +130,9 @@ pub fn copy_entry(src: impl AsRef<Path>, dest: impl AsRef<Path>) -> CoreResult<(
 
 pub fn read_dir_flat(dir: impl AsRef<Path>) -> CoreResult<Vec<String>> {
     let d = dir.as_ref();
-    if !d.exists() || !d.is_dir() {
-        return Err(CoreError::NotFound(d.display().to_string()));
-    }
+    let entries = fs::read_dir(d)?;
     let mut names = Vec::new();
-    for entry in fs::read_dir(d)?.flatten() {
+    for entry in entries.flatten() {
         names.push(entry.file_name().to_string_lossy().into_owned());
     }
     names.sort();
@@ -143,9 +141,6 @@ pub fn read_dir_flat(dir: impl AsRef<Path>) -> CoreResult<Vec<String>> {
 
 pub fn read_file_base64(path: impl AsRef<Path>) -> CoreResult<String> {
     let p = path.as_ref();
-    if !p.exists() {
-        return Err(CoreError::NotFound(p.display().to_string()));
-    }
     let bytes = fs::read(p)?;
     Ok(BASE64.encode(bytes))
 }
@@ -166,9 +161,6 @@ pub fn write_file_base64(path: impl AsRef<Path>, b64: &str) -> CoreResult<()> {
 
 pub fn read_text_file(path: impl AsRef<Path>) -> CoreResult<String> {
     let p = path.as_ref();
-    if !p.exists() {
-        return Err(CoreError::NotFound(p.display().to_string()));
-    }
     Ok(fs::read_to_string(p)?)
 }
 

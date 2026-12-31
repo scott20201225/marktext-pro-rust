@@ -30,21 +30,51 @@ function makeStat(raw: { exists?: boolean; isFile?: boolean; isDir?: boolean; si
   }
 }
 
+function normalizeFsError(err: unknown): Error & { code?: string } {
+  const e: Error & { code?: string } =
+    err instanceof Error ? err : new Error(String(err ?? 'Unknown filesystem error'))
+  if (!e.code) {
+    const msg = e.message || ''
+    if (/Path not found|No such file or directory|os error 2\b/i.test(msg)) {
+      e.code = 'ENOENT'
+    } else if (/Not a directory|os error 20\b/i.test(msg)) {
+      e.code = 'ENOTDIR'
+    } else if (/Permission denied|os error 13\b/i.test(msg)) {
+      e.code = 'EACCES'
+    } else if (/Operation not permitted|os error 1\b/i.test(msg)) {
+      e.code = 'EPERM'
+    } else if (/Is a directory|os error 21\b/i.test(msg)) {
+      e.code = 'EISDIR'
+    } else if (/File exists|os error 17\b/i.test(msg)) {
+      e.code = 'EEXIST'
+    }
+  }
+  return e
+}
+
+async function invokeFs<T>(payload: Record<string, unknown>): Promise<T> {
+  try {
+    return (await ipcRenderer.invoke('__mtp::fs', payload)) as T
+  } catch (err) {
+    throw normalizeFsError(err)
+  }
+}
+
 export const promises = {
   async readFile(path: string, encoding?: BufferEncoding | { encoding?: BufferEncoding | null } | null) {
     const enc = typeof encoding === 'string' ? encoding : encoding?.encoding
     if (enc) {
-      return (await ipcRenderer.invoke('__mtp::fs', { op: 'readText', path })) as string
+      return invokeFs<string>({ op: 'readText', path })
     }
-    const b64 = (await ipcRenderer.invoke('__mtp::fs', { op: 'readBase64', path })) as string
+    const b64 = await invokeFs<string>({ op: 'readBase64', path })
     return base64ToBuffer(b64)
   },
 
   async writeFile(path: string, data: string | Buffer | Uint8Array, encoding?: BufferEncoding) {
     if (typeof data === 'string') {
-      await ipcRenderer.invoke('__mtp::fs', { op: 'writeText', path, content: data })
+      await invokeFs({ op: 'writeText', path, content: data })
     } else {
-      await ipcRenderer.invoke('__mtp::fs', {
+      await invokeFs({
         op: 'writeBase64',
         path,
         base64: bytesToBase64(new Uint8Array(data))
@@ -53,7 +83,10 @@ export const promises = {
   },
 
   async stat(path: string) {
-    const st = await ipcRenderer.invoke('__mtp::fs', { op: 'stat', path })
+    const st = await invokeFs<{ exists?: boolean; isFile?: boolean; isDir?: boolean; size?: number }>({
+      op: 'stat',
+      path
+    })
     if (!st?.exists) {
       const err: any = new Error(`ENOENT: no such file or directory, stat '${path}'`)
       err.code = 'ENOENT'
@@ -67,35 +100,35 @@ export const promises = {
   },
 
   async readdir(path: string) {
-    return (await ipcRenderer.invoke('__mtp::fs', { op: 'readDir', path })) as string[]
+    return invokeFs<string[]>({ op: 'readDir', path })
   },
 
   async mkdir(path: string) {
-    await ipcRenderer.invoke('__mtp::fs', { op: 'createDir', path })
+    await invokeFs({ op: 'createDir', path })
   },
 
   async unlink(path: string) {
-    await ipcRenderer.invoke('__mtp::fs', { op: 'delete', path })
+    await invokeFs({ op: 'delete', path })
   },
 
   async rm(path: string) {
-    await ipcRenderer.invoke('__mtp::fs', { op: 'delete', path })
+    await invokeFs({ op: 'delete', path })
   },
 
   async rmdir(path: string) {
-    await ipcRenderer.invoke('__mtp::fs', { op: 'delete', path })
+    await invokeFs({ op: 'delete', path })
   },
 
   async rename(src: string, dest: string) {
-    await ipcRenderer.invoke('__mtp::fs', { op: 'rename', src, dest })
+    await invokeFs({ op: 'rename', src, dest })
   },
 
   async copyFile(src: string, dest: string) {
-    await ipcRenderer.invoke('__mtp::fs', { op: 'copyFile', src, dest })
+    await invokeFs({ op: 'copyFile', src, dest })
   },
 
   async access(path: string) {
-    const st = await ipcRenderer.invoke('__mtp::fs', { op: 'stat', path })
+    const st = await invokeFs<{ exists?: boolean }>({ op: 'stat', path })
     if (!st?.exists) {
       const err: any = new Error(`ENOENT: '${path}'`)
       err.code = 'ENOENT'

@@ -39,6 +39,12 @@
       "../../assets/static/icon.icns",
       "../../assets/static/icon.ico",
       "../../assets/static/icon.png"
-    ]
+    ],
+    "macOS": {
+      "entitlements": "entitlements.mac.plist",
+      "infoPlist": "Info.plist",
+      "hardenedRuntime": false,
+      "signingIdentity": "-"
+    }
   }
 }
