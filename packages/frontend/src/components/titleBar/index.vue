@@ -1,6 +1,7 @@
 <template>
   <header
     class="title-bar tabs-visible"
+    data-tauri-drag-region
     :class="[
       { active: active },
       { frameless: titleBarStyle === 'custom' },
@@ -13,6 +14,7 @@
   >
     <div
       class="title-bar-left"
+      data-tauri-drag-region
       :style="leftClusterStyle"
       @dblclick.self="toggleMaxmizeOnMacOS"
     >
@@ -215,7 +217,7 @@
       </div>
     </div>
 
-    <div class="title-bar-tabs-slot" @dblclick.self="toggleMaxmizeOnMacOS">
+    <div class="title-bar-tabs-slot" data-tauri-drag-region @dblclick.self="toggleMaxmizeOnMacOS">
       <slot name="tabs" />
     </div>
 
@@ -519,13 +521,23 @@ const handleMaximizeClick = async () => {
   else window.electron.windowControl.maximize()
 }
 
-const toggleMaxmizeOnMacOS = () => {
+const toggleMaxmizeOnMacOS = async () => {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    await getCurrentWindow().toggleMaximize()
+    return
+  }
   if (isOsx) {
     handleMaximizeClick()
   }
 }
 
-const handleMinimizeClick = () => {
+const handleMinimizeClick = async () => {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    await getCurrentWindow().minimize()
+    return
+  }
   window.electron.windowControl.minimize()
 }
 
@@ -576,8 +588,8 @@ onBeforeUnmount(() => {
 .title-bar {
   -webkit-app-region: drag;
   user-select: none;
-  background: var(--editor-surround-bg, color-mix(in srgb, var(--sideBarBgColor) 74%, transparent));
-  border-bottom: none;
+  background: var(--editor-surround-bg, var(--mk-bg-surface));
+  border-bottom: 1px solid var(--mk-border);
   height: var(--titleBarHeight, 44px);
   flex: 0 0 var(--titleBarHeight, 44px);
   width: 100%;

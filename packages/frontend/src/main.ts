@@ -21,7 +21,7 @@ import { isOsx } from './util'
 import { installTopNoticeBridge } from './util/topNotice'
 import { installNoticeLifecycleListeners } from './services/noticeService'
 import { installKeybindingRouter } from './services/keybindingService'
-import { useConfigStore } from './store/config'
+import { useConfigStore, applyDesignTokensToDocument } from './store/config'
 import { useModalStore } from './store/modal'
 import { useLayoutStore } from './store/layout'
 import { onHostCommand } from './bridge/native'
@@ -89,6 +89,7 @@ function dispatchUnifiedCommand(commandId: string): void {
 }
 
 const configStore = useConfigStore()
+applyDesignTokensToDocument(configStore.config)
 void configStore.load().catch(() => {})
 installKeybindingRouter(dispatchUnifiedCommand)
 void onHostCommand(dispatchUnifiedCommand)

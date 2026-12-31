@@ -251,6 +251,20 @@ export function applyDesignTokensToDocument(cfg: UnifiedAppConfig): void {
   root.style.setProperty('--mk-bg-surface', descriptor.surface)
   root.style.setProperty('--mk-bg-elevated', descriptor.elevated)
   root.style.setProperty('--mk-border', descriptor.border)
+  root.style.setProperty('--editor-surround-bg', descriptor.surface)
+  root.style.setProperty('--sideBarBgColor', descriptor.surface)
+  root.style.setProperty('--editorBgColor', descriptor.background)
+
+  if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) =>
+        invoke('sync_window_appearance', {
+          isDark: descriptor.isDark,
+          backgroundColor: descriptor.surface
+        })
+      )
+      .catch(() => {})
+  }
 
   const radius = Math.max(0, Math.min(18, Number(cfg.uiBorderRadius) || 8))
   root.style.setProperty('--mk-radius', `${radius}px`)

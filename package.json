@@ -15,7 +15,10 @@
     "test:frontend": "pnpm --filter @marktextpro/frontend test",
     "test:rust": "cargo test --workspace --exclude mark-core-napi --exclude mark-tauri-app",
     "check:rust": "cargo check --workspace --exclude mark-core-napi",
-    "tauri:dev": "cargo tauri dev",
-    "tauri:build": "cargo tauri build"
+    "tauri:dev": "tauri dev --config crates/mark-tauri-app/tauri.conf.json",
+    "tauri:build": "tauri build --config crates/mark-tauri-app/tauri.conf.json"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

@@ -48,6 +48,7 @@
   --editorBgColor: var(--mk-bg-canvas);
   --editorColor: var(--mk-text-primary);
   --sideBarBgColor: var(--mk-bg-surface);
+  --editor-surround-bg: var(--mk-bg-surface);
   --sideBarTitleColor: var(--mk-text-primary);
   --sideBarColor: var(--mk-text-secondary);
   --sideBarTextColor: var(--mk-text-muted);
@@ -87,19 +88,19 @@ body.dark {
   --mk-danger: #ef4444;
   --mk-danger-soft: #450a0a;
 
-  /* Solid opaque Dark surface hierarchy — identical across Editor, Git Drawer, and Git Fullscreen */
-  --mk-bg-canvas: #16191f;
-  --mk-bg-surface: #1e222a;
-  --mk-bg-elevated: #252a34;
-  --mk-bg-subtle: #2b313d;
-  --mk-bg-hover: #323946;
-  --mk-bg-active: #1e3a5f;
-  --mk-border: #2f3642;
-  --mk-border-strong: #414b5c;
+  /* Solid opaque Dark surface hierarchy — aligned with classic Dark theme */
+  --mk-bg-canvas: #282828;
+  --mk-bg-surface: #1f2023;
+  --mk-bg-elevated: #2f3237;
+  --mk-bg-subtle: #353940;
+  --mk-bg-hover: #3d424a;
+  --mk-bg-active: #264f78;
+  --mk-border: #3e4249;
+  --mk-border-strong: #4e545e;
 
-  --mk-text-primary: #f1f5f9;
-  --mk-text-secondary: #cbd5e1;
-  --mk-text-muted: #94a3b8;
+  --mk-text-primary: #e8eaed;
+  --mk-text-secondary: #c4c9d0;
+  --mk-text-muted: #9aa0a6;
 
   --mk-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
   --mk-scrim: rgba(0, 0, 0, 0.6);
