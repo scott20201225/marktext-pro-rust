@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { coreDispatch } from '@/bridge/native'
+import { openWorkspaceFolder } from '@/bridge/electronCompat'
 import { useConfigStore } from '@/store/config'
+import { usePreferencesStore } from '@/store/preferences'
 import { showNotice } from '@/services/noticeService'
 import { isOsx } from '@/util'
 
@@ -67,6 +69,7 @@ const emit = defineEmits<{
 }>()
 
 const configStore = useConfigStore()
+const preferencesStore = usePreferencesStore()
 
 const repoRoot = ref(props.workspacePath || '')
 const summary = ref<GitRepoSummary | null>(null)
@@ -316,7 +319,12 @@ async function syncPush(): Promise<void> {
 }
 
 async function switchPanelMode(target: 'drawer' | 'fullscreen'): Promise<void> {
+  preferencesStore.SET_SINGLE_PREFERENCE({ type: 'gitPanelMode', value: target })
   await configStore.patch({ gitPanelMode: target })
+}
+
+async function selectOrSwitchRepo(): Promise<void> {
+  await openWorkspaceFolder()
 }
 
 function returnToWorkspace(): void {
@@ -430,7 +438,12 @@ onUnmounted(() => {
         <!-- Exact GitHub Desktop Left-Aligned 3-Slot Toolbar -->
         <header class="ghd-toolbar">
           <!-- Slot 1: Current Repository -->
-          <button class="ghd-toolbar-btn ghd-repo-btn" type="button" :title="summary?.root || repoRoot">
+          <button
+            class="ghd-toolbar-btn ghd-repo-btn"
+            type="button"
+            :title="summary?.root || repoRoot || '点击切换/打开本地 Git 仓库'"
+            @click="selectOrSwitchRepo"
+          >
             <svg class="ghd-tb-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <rect x="4" y="11" width="16" height="10" rx="2" />
               <path d="M8 11V7a4 4 0 0 1 8 0v4" />
@@ -531,6 +544,13 @@ onUnmounted(() => {
               </button>
               <button class="ghd-popover-row" type="button" @click="syncPush(); syncDropdownOpen = false">
                 推送当前分支 (Push)
+              </button>
+              <button
+                class="ghd-popover-row"
+                type="button"
+                @click="switchPanelMode(embeddedDrawer ? 'fullscreen' : 'drawer'); syncDropdownOpen = false"
+              >
+                {{ embeddedDrawer ? '切换为独立全屏模式' : '切换为工作区底栏模式' }}
               </button>
             </div>
           </div>

@@ -1,7 +1,8 @@
 import pathe from 'pathe'
 import { coreDispatch, detectRuntime, openUtilityWindow } from '@/bridge/native'
-import { showNotice } from '@/services/noticeService'
+import { hideUnifiedTooltip, showNotice, showUnifiedTooltip } from '@/services/noticeService'
 import { useConfigStore } from '@/store/config'
+import { useModalStore } from '@/store/modal'
 
 const STANDALONE_USER_DATA_PATH = '/tmp/marktextpro-app'
 
@@ -445,6 +446,39 @@ const createIpcRendererBridge = (): ElectronIpcRenderer => {
               }
             })
             .catch(() => {})
+          break
+        }
+        case 'mt::open-setting-window': {
+          useModalStore().openModal('settings')
+          break
+        }
+        case 'mt::trigger-screen-capture': {
+          void openUtilityWindow('capture', '屏幕截图')
+          break
+        }
+        case 'mt::trigger-clipboard-history': {
+          void openUtilityWindow('clipboard', '剪贴板历史')
+          break
+        }
+        case 'mt::trigger-fast-note': {
+          emitIpcToRenderer('mt::new-untitled-tab', true, '')
+          break
+        }
+        case 'mt::notice:tooltip': {
+          const payload = (args[0] ?? {}) as {
+            visible?: boolean
+            text?: string
+            x?: number
+            y?: number
+          }
+          if (payload.visible && payload.text) {
+            showUnifiedTooltip(payload.text, {
+              x: payload.x ?? 56,
+              y: payload.y ?? 200
+            })
+          } else {
+            hideUnifiedTooltip()
+          }
           break
         }
         case 'mt::close-window': {
