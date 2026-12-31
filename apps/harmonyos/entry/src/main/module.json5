@@ -1,0 +1,42 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "2in1",
+      "tablet"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.INTERNET"
+      }
+    ],
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:app_icon",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:app_icon",
+        "startWindowBackground": "#16191F",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.ability.window.width", "value": "1280" },
+          { "name": "ohos.ability.window.height", "value": "840" }
+        ],
+        "skills": [
+          {
+            "entities": ["entity.system.home", "entity.system.browsable"],
+            "actions": ["action.system.home", "ohos.want.action.viewData"]
+          }
+        ]
+      }
+    ]
+  }
+}

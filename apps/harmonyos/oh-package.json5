@@ -1,0 +1,12 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "marktext-pro-harmonyos",
+  "version": "2.0.0-alpha.1",
+  "description": "MarkText Pro Rust + ArkWeb HarmonyOS PC Shell",
+  "main": "",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  }
+}

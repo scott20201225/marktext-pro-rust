@@ -1,0 +1,6 @@
+{
+  "name": "libmark_core_napi.so",
+  "types": "./index.d.ts",
+  "version": "2.0.0-alpha.1",
+  "description": "Rust mark-core OHOS NAPI bindings"
+}

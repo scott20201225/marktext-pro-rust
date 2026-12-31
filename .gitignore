@@ -1,0 +1,32 @@
+# Rust
+target/
+Cargo.lock
+**/*.rs.bk
+
+# Node / JS
+node_modules/
+dist/
+out/
+.vite/
+*.tsbuildinfo
+
+# Tauri
+crates/mark-tauri-app/gen/
+crates/mark-tauri-app/icons/*.tmp
+
+# HarmonyOS
+apps/harmonyos/.hvigor/
+apps/harmonyos/oh_modules/
+apps/harmonyos/*/build/
+apps/harmonyos/build/
+apps/harmonyos/libs/**/*.so
+apps/harmonyos/entry/libs/
+apps/harmonyos/entry/src/main/resources/rawfile/frontend/
+*.hap
+*.app
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+.env.local

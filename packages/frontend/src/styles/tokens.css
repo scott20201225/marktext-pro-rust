@@ -1,0 +1,188 @@
+/* ==========================================================================
+   MarkText Pro — Single Unified Design System Tokens
+   - Zero frosted glass, zero backdrop-filter, 100% opaque solid surfaces
+   - Shared across Editor, Sidebar, Git Drawer/Fullscreen, Settings, Modals, Notices
+   ========================================================================== */
+
+:root {
+  --mk-radius: 8px;
+  --mk-radius-sm: 6px;
+  --mk-radius-lg: 12px;
+  --mk-density-pad: 10px;
+  --mk-density-gap: 8px;
+  --mk-ui-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --mk-mono-font: 'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+
+  --mk-accent: #2563eb;
+  --mk-accent-hover: #1d4ed8;
+  --mk-accent-soft: #dbeafe;
+  --mk-accent-contrast: #ffffff;
+
+  --mk-success: #16a34a;
+  --mk-success-soft: #dcfce7;
+  --mk-warning: #d97706;
+  --mk-warning-soft: #fef3c7;
+  --mk-danger: #dc2626;
+  --mk-danger-soft: #fee2e2;
+
+  /* Solid opaque Light surface hierarchy */
+  --mk-bg-canvas: #ffffff;
+  --mk-bg-surface: #f8fafc;
+  --mk-bg-elevated: #ffffff;
+  --mk-bg-subtle: #f1f5f9;
+  --mk-bg-hover: #e2e8f0;
+  --mk-bg-active: #dbeafe;
+  --mk-border: #e2e8f0;
+  --mk-border-strong: #cbd5e1;
+
+  --mk-text-primary: #0f172a;
+  --mk-text-secondary: #475569;
+  --mk-text-muted: #64748b;
+
+  --mk-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --mk-scrim: rgba(15, 23, 42, 0.45);
+
+  /* Bind legacy MarkTextPro & Element Plus tokens to the single source */
+  --themeColor: var(--mk-accent);
+  --highlightThemeColor: var(--mk-accent);
+  --editorBgColor: var(--mk-bg-canvas);
+  --editorColor: var(--mk-text-primary);
+  --sideBarBgColor: var(--mk-bg-surface);
+  --sideBarTitleColor: var(--mk-text-primary);
+  --sideBarColor: var(--mk-text-secondary);
+  --sideBarTextColor: var(--mk-text-muted);
+  --sideBarItemHoverBgColor: var(--mk-bg-hover);
+  --itemBgColor: var(--mk-bg-elevated);
+  --floatBgColor: var(--mk-bg-elevated);
+  --floatFontColor: var(--mk-text-primary);
+  --floatBorderColor: var(--mk-border);
+  --floatHoverColor: var(--mk-bg-hover);
+  --floatShadow: var(--mk-shadow-float);
+  --buttonBgColor: var(--mk-bg-elevated);
+  --buttonFontColor: var(--mk-text-primary);
+  --buttonBorder: 1px solid var(--mk-border-strong);
+  --buttonPrimaryBgColor: var(--mk-accent);
+  --buttonPrimaryFontColor: var(--mk-accent-contrast);
+
+  --el-color-primary: var(--mk-accent);
+  --el-bg-color: var(--mk-bg-canvas);
+  --el-bg-color-overlay: var(--mk-bg-elevated);
+  --el-border-color: var(--mk-border);
+  --el-text-color-primary: var(--mk-text-primary);
+  --el-text-color-regular: var(--mk-text-secondary);
+  --el-border-radius-base: var(--mk-radius-sm);
+}
+
+:root[data-theme='dark'],
+body.dark {
+  --mk-accent: #3b82f6;
+  --mk-accent-hover: #60a5fa;
+  --mk-accent-soft: #1e3a8a;
+  --mk-accent-contrast: #ffffff;
+
+  --mk-success: #22c55e;
+  --mk-success-soft: #14532d;
+  --mk-warning: #f59e0b;
+  --mk-warning-soft: #451a03;
+  --mk-danger: #ef4444;
+  --mk-danger-soft: #450a0a;
+
+  /* Solid opaque Dark surface hierarchy — identical across Editor, Git Drawer, and Git Fullscreen */
+  --mk-bg-canvas: #16191f;
+  --mk-bg-surface: #1e222a;
+  --mk-bg-elevated: #252a34;
+  --mk-bg-subtle: #2b313d;
+  --mk-bg-hover: #323946;
+  --mk-bg-active: #1e3a5f;
+  --mk-border: #2f3642;
+  --mk-border-strong: #414b5c;
+
+  --mk-text-primary: #f1f5f9;
+  --mk-text-secondary: #cbd5e1;
+  --mk-text-muted: #94a3b8;
+
+  --mk-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --mk-scrim: rgba(0, 0, 0, 0.6);
+}
+
+:root[data-density='compact'] {
+  --mk-density-pad: 6px;
+  --mk-density-gap: 6px;
+}
+
+/* Global solid-surface enforcement */
+.mk-solid-panel {
+  background-color: var(--mk-bg-surface);
+  color: var(--mk-text-primary);
+  border-color: var(--mk-border);
+  font-family: var(--mk-ui-font);
+}
+
+.mk-solid-elevated {
+  background-color: var(--mk-bg-elevated);
+  color: var(--mk-text-primary);
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius);
+  box-shadow: var(--mk-shadow-float);
+  font-family: var(--mk-ui-font);
+}
+
+.mk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--mk-border-strong);
+  background-color: var(--mk-bg-elevated);
+  color: var(--mk-text-primary);
+  font-family: var(--mk-ui-font);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.mk-btn:hover:not(:disabled) {
+  background-color: var(--mk-bg-hover);
+}
+
+.mk-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mk-btn-primary {
+  background-color: var(--mk-accent);
+  border-color: var(--mk-accent);
+  color: var(--mk-accent-contrast);
+}
+
+.mk-btn-primary:hover:not(:disabled) {
+  background-color: var(--mk-accent-hover);
+  border-color: var(--mk-accent-hover);
+}
+
+.mk-btn-danger {
+  background-color: var(--mk-danger);
+  border-color: var(--mk-danger);
+  color: #ffffff;
+}
+
+.mk-input {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--mk-border-strong);
+  background-color: var(--mk-bg-canvas);
+  color: var(--mk-text-primary);
+  font-family: var(--mk-ui-font);
+  font-size: 13px;
+  outline: none;
+}
+
+.mk-input:focus {
+  border-color: var(--mk-accent);
+}

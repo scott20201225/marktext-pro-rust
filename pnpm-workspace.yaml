@@ -1,0 +1,5 @@
+packages:
+  - "packages/frontend"
+  - "packages/editor-muya"
+  - "packages/muyajs"
+  - "packages/file-icons"

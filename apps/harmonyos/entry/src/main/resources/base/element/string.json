@@ -1,0 +1,8 @@
+{
+  "string": [
+    { "name": "app_name", "value": "MarkText Pro" },
+    { "name": "module_desc", "value": "MarkText Pro Rust + ArkWeb PC Module" },
+    { "name": "EntryAbility_desc", "value": "MarkText Pro Main Workspace" },
+    { "name": "EntryAbility_label", "value": "MarkText Pro" }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default opaque WorkspaceHost capabilities for MarkText Pro",
+  "windows": [
+    "main",
+    "capture",
+    "pin",
+    "clipboard"
+  ],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "core:menu:default"
+  ]
+}

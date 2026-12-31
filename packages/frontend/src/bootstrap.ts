@@ -1,0 +1,156 @@
+import log from 'electron-log/renderer'
+import RendererPaths from './node/paths'
+
+let exceptionLogger: (s: unknown) => void = (s) => console.error(s)
+
+const configureLogger = (): void => {
+  const isDev = window.electron?.process?.env?.NODE_ENV === 'development'
+  log.transports.console.level = isDev ? 'info' : false // mirror to window console
+  exceptionLogger = log.error
+}
+
+interface UrlArgs {
+  type: string | null
+  debug: boolean
+  userDataPath: string | null
+  windowId: number
+  initialState: {
+    codeFontFamily: string | null
+    codeFontSize: string | null
+    hideScrollbar: boolean
+    theme: string | null
+    titleBarStyle: string | null
+  }
+}
+
+const parseUrlArgs = (): UrlArgs => {
+  const params = new URLSearchParams(window.location.search)
+  const isStandalone = window.electron?.process?.env?.MARKTEXTPRO_STANDALONE === '1'
+  const codeFontFamily = params.get('cff')
+  const codeFontSize = params.get('cfs')
+  const debug = params.get('debug') === '1'
+  const hideScrollbar = params.get('hsb') === '1'
+  const theme = params.get('theme')
+  const titleBarStyle = params.get('tbs')
+  const widParam = params.get('wid')
+  const rawType = params.get('type')
+  const hash = window.location.hash || ''
+  const isSpecialWindow =
+    rawType === 'clipboard' ||
+    rawType === 'capture' ||
+    rawType === 'pin' ||
+    rawType === 'pin-toolbar' ||
+    hash.startsWith('#/capture') ||
+    hash.startsWith('#/clipboard') ||
+    hash.startsWith('#/pin') ||
+    hash.startsWith('#/pin-toolbar')
+  const type =
+    rawType ||
+    (isSpecialWindow ? hash.replace(/^#\/?/, '').split('?')[0] : 'editor')
+  const windowId = widParam == null ? 1 : Number(widParam)
+  const userDataPath =
+    params.get('udp') || (isStandalone || isSpecialWindow ? '/tmp/marktextpro-standalone' : '/marktextpro-app')
+
+  if (Number.isNaN(windowId)) {
+    throw new Error('Error while parsing URL arguments: windowId!')
+  }
+
+  return {
+    type,
+    debug,
+    userDataPath,
+    windowId,
+    initialState: {
+      codeFontFamily,
+      codeFontSize,
+      hideScrollbar,
+      theme,
+      titleBarStyle
+    }
+  }
+}
+
+/**
+ * Check if an error is a known non-fatal CodeMirror race condition.
+ * These errors occur when clicking in the editor during rapid state changes
+ * and don't affect functionality - the user can simply click again.
+ *
+ * @param error - The error to check
+ * @returns True if this is a suppressible CodeMirror error
+ */
+const isCodeMirrorRaceCondition = (error: Error | null | undefined): boolean => {
+  if (!error || !error.stack) return false
+
+  // CodeMirror internal error when line measurement data is unavailable during mouse click
+  // This happens when the document state is out of sync with the display during rapid changes
+  const isMapOnUndefined = error.message === "Cannot read properties of undefined (reading 'map')"
+  const isInPrepareMeasure = error.stack.includes('prepareMeasureForLine')
+  const isInCoordsChar = error.stack.includes('coordsChar') || error.stack.includes('posFromMouse')
+
+  return isMapOnUndefined && isInPrepareMeasure && isInCoordsChar
+}
+
+const handleRendererError = (event: ErrorEvent | PromiseRejectionEvent | Event): void => {
+  const errorEvent = event as ErrorEvent
+  if (errorEvent.error) {
+    if (isCodeMirrorRaceCondition(errorEvent.error)) {
+      console.warn('Suppressed non-fatal CodeMirror race condition:', errorEvent.error.message)
+      return
+    }
+
+    const { message, name, stack } = errorEvent.error
+    const copy = {
+      message,
+      name,
+      stack
+    }
+
+    exceptionLogger(errorEvent.error)
+
+    // Pass exception to main process exception handler if running under Electron compat.
+    window.electron?.ipcRenderer?.send?.('mt::handle-renderer-error', copy)
+  } else {
+    console.error(event)
+  }
+}
+
+const bootstrapRenderer = (): void => {
+  // Register renderer exception handler
+  window.addEventListener('error', handleRendererError)
+  window.addEventListener('unhandledrejection', handleRendererError)
+
+  const { debug, initialState, userDataPath, windowId, type } = parseUrlArgs()
+  // RendererPaths throws when userDataPath is missing; preserve that runtime check.
+  const paths = new RendererPaths(userDataPath as string)
+  const standalone = window.electron?.process?.env?.MARKTEXTPRO_STANDALONE === '1'
+  const marktextpro = {
+    initialState,
+    env: {
+      debug,
+      paths,
+      standalone,
+      windowId,
+      type
+    },
+    paths
+  }
+  // `global` is not available in a sandboxed renderer — attach to window.
+  // RendererPaths has no string index signature, so widen through `unknown`.
+  window.marktextpro = marktextpro as unknown as Window['marktextpro']
+
+  // Apply the opaque surface class before Vue mounts so the first paint never
+  // runs through historical frosted-glass/backdrop-filter styles. Transparent
+  // helper windows (pin/capture/clipboard) keep their native transparency.
+  const isTransparentHelperWindow =
+    type === 'clipboard' ||
+    type === 'capture' ||
+    type === 'pin' ||
+    type === 'pin-toolbar'
+  if (!isTransparentHelperWindow && typeof document !== 'undefined' && document.body) {
+    document.body.classList.add('frosted-opaque')
+  }
+
+  configureLogger()
+}
+
+export default bootstrapRenderer

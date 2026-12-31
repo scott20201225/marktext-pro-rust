@@ -1,0 +1,21 @@
+{
+  "name": "marktext-pro-rust",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "description": "MarkTextPro Rust Edition — Unified Vue 3 + Rust Core + Tauri v2 & HarmonyOS PC Monorepo",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=20.19.0",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "dev:frontend": "pnpm --filter @marktextpro/frontend dev",
+    "build:frontend": "pnpm --filter @marktextpro/frontend build",
+    "typecheck": "pnpm --filter @marktextpro/frontend typecheck",
+    "test:frontend": "pnpm --filter @marktextpro/frontend test",
+    "test:rust": "cargo test --workspace --exclude mark-core-napi --exclude mark-tauri-app",
+    "check:rust": "cargo check --workspace --exclude mark-core-napi",
+    "tauri:dev": "cargo tauri dev",
+    "tauri:build": "cargo tauri build"
+  }
+}

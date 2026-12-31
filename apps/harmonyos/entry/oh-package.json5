@@ -1,0 +1,10 @@
+{
+  "name": "entry",
+  "version": "2.0.0-alpha.1",
+  "description": "MarkText Pro HarmonyOS PC Entry Module",
+  "main": "",
+  "license": "MIT",
+  "dependencies": {
+    "libmark_core_napi.so": "file:./src/main/cpp/types/libmark_core_napi"
+  }
+}

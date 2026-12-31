@@ -1,0 +1,51 @@
+name: Release HarmonyOS PC (ArkWeb + mark-core-napi)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-harmony-hap:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Rust toolchain & OHOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Build unified Vue 3 frontend bundle
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @marktextpro/frontend test
+          pnpm --filter @marktextpro/frontend build
+          mkdir -p apps/harmonyos/entry/src/main/resources/rawfile/frontend
+          cp -r packages/frontend/dist/* apps/harmonyos/entry/src/main/resources/rawfile/frontend/
+
+      - name: Run mark-core Rust tests
+        run: cargo test -p mark-core
+
+      - name: Build OHOS NAPI native library (requires OHOS NDK in CI runner)
+        if: env.OHOS_NDK_HOME != ''
+        run: |
+          cargo build -p mark-core-napi --release --target aarch64-unknown-linux-ohos
+          mkdir -p apps/harmonyos/entry/libs/arm64-v8a
+          cp target/aarch64-unknown-linux-ohos/release/libmark_core_napi.so apps/harmonyos/entry/libs/arm64-v8a/
+
+      - name: Upload built frontend rawfile & HarmonyOS workspace artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: harmonyos-arkweb-bundle
+          path: apps/harmonyos
