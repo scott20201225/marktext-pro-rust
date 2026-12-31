@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { coreDispatch } from '@/bridge/native'
+import { coreDispatch, detectRuntime } from '@/bridge/native'
+import { openDocumentByPath } from '@/bridge/electronCompat'
 import { showNotice } from '@/services/noticeService'
 
 const props = defineProps<{
@@ -17,6 +18,48 @@ const targetWorkspace = ref(props.workspaceDir || '')
 const detectedKind = ref('')
 const busy = ref(false)
 
+async function pickFileNative(): Promise<void> {
+  if (detectRuntime() === 'tauri') {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const picked = await invoke<string[]>('pick_open_file', {
+      title: '选择要导入的文件（自动识别格式）',
+      multiple: false,
+      filters: [
+        {
+          name: 'Supported Documents',
+          extensions: [
+            'md',
+            'markdown',
+            'txt',
+            'drawio',
+            'vsdx',
+            'svg',
+            'smm',
+            'xmind',
+            'docx',
+            'pdf',
+            'kdbx'
+          ]
+        }
+      ]
+    })
+    if (picked && picked.length > 0) {
+      sourcePath.value = picked[0]
+      await inspectSource()
+    }
+  }
+}
+
+async function pickWorkspaceNative(): Promise<void> {
+  if (detectRuntime() === 'tauri') {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const picked = await invoke<string | null>('pick_open_folder', {
+      title: '选择导入目标工作区目录'
+    })
+    if (picked) targetWorkspace.value = picked
+  }
+}
+
 async function inspectSource(): Promise<void> {
   if (!sourcePath.value.trim()) {
     detectedKind.value = ''
@@ -32,7 +75,7 @@ async function inspectSource(): Promise<void> {
 
 async function runImport(): Promise<void> {
   if (!sourcePath.value.trim()) {
-    showNotice({ type: 'warning', message: '请先输入或选择要导入的文件路径' })
+    showNotice({ type: 'warning', message: '请先选择或输入要导入的文件路径' })
     return
   }
   busy.value = true
@@ -49,6 +92,7 @@ async function runImport(): Promise<void> {
     })
     showNotice({ type: 'success', message: res.summary })
     emit('imported', { kind: res.kind, targetPath: res.targetPath })
+    await openDocumentByPath(res.targetPath)
     emit('close')
   } catch (err) {
     showNotice({ type: 'error', message: `导入失败: ${String(err)}` })
@@ -64,31 +108,37 @@ async function runImport(): Promise<void> {
       <div>
         <h3>全局统一导入</h3>
         <p class="mk-sub">
-          无需切换文档模式，直接导入 Markdown / Draw.io / VSDX / SVG / 思维导图 (.smm/.xmind) / DOCX / KDBX
+          无需切换文档模式，支持一键导入 Markdown / Draw.io / VSDX / SVG / 脑图 (.smm/.xmind) / DOCX / PDF / KDBX
         </p>
       </div>
       <button class="mk-btn" type="button" @click="emit('close')">关闭</button>
     </header>
 
     <div class="mk-import-body">
-      <label class="mk-field">
+      <div class="mk-field">
         <span>源文件路径</span>
-        <input
-          v-model="sourcePath"
-          class="mk-input"
-          placeholder="/path/to/diagram.drawio 或 note.md / doc.docx / secrets.kdbx"
-          @input="inspectSource"
-        />
-      </label>
+        <div class="mk-input-row">
+          <input
+            v-model="sourcePath"
+            class="mk-input"
+            placeholder="/path/to/diagram.drawio 或 note.md / doc.docx / secrets.kdbx"
+            @input="inspectSource"
+          />
+          <button class="mk-btn" type="button" @click="pickFileNative">浏览文件...</button>
+        </div>
+      </div>
 
-      <label class="mk-field">
+      <div class="mk-field">
         <span>目标工作区目录</span>
-        <input
-          v-model="targetWorkspace"
-          class="mk-input"
-          placeholder="当前工作区目录（留空则使用当前根目录）"
-        />
-      </label>
+        <div class="mk-input-row">
+          <input
+            v-model="targetWorkspace"
+            class="mk-input"
+            placeholder="当前工作区目录（留空则使用当前根目录）"
+          />
+          <button class="mk-btn" type="button" @click="pickWorkspaceNative">选择目录...</button>
+        </div>
+      </div>
 
       <div v-if="detectedKind" class="mk-kind-banner">
         <span>识别文档类型：</span>
@@ -139,6 +189,13 @@ async function runImport(): Promise<void> {
   gap: 6px;
   font-size: 13px;
   color: var(--mk-text-secondary);
+}
+.mk-input-row {
+  display: flex;
+  gap: 8px;
+}
+.mk-input-row .mk-input {
+  flex: 1;
 }
 .mk-kind-banner {
   padding: 8px 12px;

@@ -1,3 +1,4 @@
+import './standalone'
 import { createApp, type App } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import bootstrapRenderer from './bootstrap'
@@ -24,7 +25,14 @@ import { installKeybindingRouter } from './services/keybindingService'
 import { useConfigStore, applyDesignTokensToDocument } from './store/config'
 import { useModalStore } from './store/modal'
 import { useLayoutStore } from './store/layout'
-import { onHostCommand } from './bridge/native'
+import { useProjectStore } from './store/project'
+import { useEditorStore } from './store/editor'
+import { coreDispatch, onHostCommand, openUtilityWindow } from './bridge/native'
+import {
+  emitIpcToRenderer,
+  openDocumentByPath,
+  openWorkspaceFolder
+} from './bridge/electronCompat'
 import bus from './bus'
 
 if (!isOsx) {
@@ -60,28 +68,116 @@ app.config.globalProperties.$http = axios
   app.config.globalProperties['$' + s.name] = s[s.name]
 })
 
+async function openIntegratedTerminal(): Promise<void> {
+  const project = useProjectStore()
+  const editor = useEditorStore()
+  const cwd = project.projectTree?.pathname || undefined
+  try {
+    const info = await coreDispatch<{ id: string; title: string }>('terminal.openPty', {
+      cwd,
+      cols: 100,
+      rows: 28
+    })
+    editor.OPEN_TERMINAL_TAB({
+      sessionId: info.id,
+      title: info.title || 'Terminal'
+    })
+  } catch {
+    // Web preview fallback
+  }
+}
+
 function dispatchUnifiedCommand(commandId: string): void {
   const modal = useModalStore()
   const config = useConfigStore()
   const layout = useLayoutStore()
+  const project = useProjectStore()
 
   switch (commandId) {
-    case 'app.openSettings':
-      modal.openModal('settings')
+    case 'file.new':
+      emitIpcToRenderer('mt::new-untitled-tab', true, '')
+      return
+    case 'file.openFile':
+      void openDocumentByPath()
+      return
+    case 'file.openFolder':
+      void openWorkspaceFolder()
       return
     case 'file.import':
-      modal.openModal('import')
+      modal.openModal('import', {
+        props: { workspaceDir: project.projectTree?.pathname || '' }
+      })
+      return
+    case 'file.export':
+      bus.emit('showExportDialog', 'styledHtml')
+      return
+    case 'file.save':
+      emitIpcToRenderer('mt::editor-ask-file-save')
+      return
+    case 'file.saveAs':
+      emitIpcToRenderer('mt::editor-ask-file-save-as')
+      return
+    case 'file.print':
+      bus.emit('showExportDialog', 'print')
+      return
+    case 'file.closeTab':
+      emitIpcToRenderer('mt::editor-close-tab')
+      return
+    case 'edit.find':
+      emitIpcToRenderer('mt::editor-edit-action', 'find')
+      return
+    case 'edit.replace':
+      emitIpcToRenderer('mt::editor-edit-action', 'replace')
+      return
+    case 'edit.findInFolder':
+      emitIpcToRenderer('mt::editor-edit-action', 'findInFolder')
+      return
+    case 'view.commandPalette':
+      bus.emit('show-command-palette')
+      return
+    case 'view.quickOpen':
+      bus.emit('quickOpen')
+      return
+    case 'view.toggleSidebar':
+      layout.TOGGLE_SIDE_BAR()
+      return
+    case 'view.toggleSourceMode':
+      bus.emit('view:toggle-view-entry', 'sourceCode')
+      return
+    case 'view.toggleTypewriter':
+      bus.emit('view:toggle-view-entry', 'typewriter')
+      return
+    case 'view.toggleFocus':
+      bus.emit('view:toggle-view-entry', 'focus')
       return
     case 'view.toggleGitPanel':
-      layout.showGitDrawer = !layout.showGitDrawer
+      layout.TOGGLE_GIT_DRAWER()
       return
     case 'view.toggleGitMode':
       void config.patch({
         gitPanelMode: config.config.gitPanelMode === 'fullscreen' ? 'drawer' : 'fullscreen'
       })
       return
+    case 'view.toggleTerminal':
+      void openIntegratedTerminal()
+      return
+    case 'tools.clipboard':
+      void openUtilityWindow('clipboard', '剪贴板历史')
+      return
+    case 'tools.capture':
+      void openUtilityWindow('capture', '屏幕截图')
+      return
+    case 'tools.lanShare':
+      layout.SET_LAYOUT({ rightColumn: 'lanShare', showSideBar: true })
+      return
+    case 'tools.newKdbx':
+      bus.emit('KDBX::create-request', {})
+      return
+    case 'app.openSettings':
+      modal.openModal('settings')
+      return
     case 'help.about':
-      modal.openModal('about', { title: 'About MarkText Pro' })
+      emitIpcToRenderer('mt::about-dialog')
       return
     default:
       bus.emit('cmd::execute', commandId)

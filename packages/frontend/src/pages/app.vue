@@ -122,6 +122,7 @@
 
         <git-panel
           v-if="showGitDrawer"
+          embedded-drawer
           :workspace-path="projectTree?.pathname"
           @close="layoutStore.TOGGLE_GIT_DRAWER(false)"
         />

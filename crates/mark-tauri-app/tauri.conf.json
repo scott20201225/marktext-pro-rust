@@ -32,6 +32,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "../../packages/web-engines": "web-engines"
+    },
     "icon": [
       "../../assets/static/icon.icns",
       "../../assets/static/icon.ico",

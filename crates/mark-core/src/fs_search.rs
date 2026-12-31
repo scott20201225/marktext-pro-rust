@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use grep_regex::RegexMatcherBuilder;
 use grep_searcher::sinks::UTF8;
 use grep_searcher::SearcherBuilder;
@@ -44,6 +45,123 @@ pub struct SearchOptions {
 
 fn default_max_matches() -> usize {
     500
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathStat {
+    pub exists: bool,
+    pub is_file: bool,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+pub fn path_stat(path: impl AsRef<Path>) -> PathStat {
+    let p = path.as_ref();
+    match fs::metadata(p) {
+        Ok(meta) => PathStat {
+            exists: true,
+            is_file: meta.is_file(),
+            is_dir: meta.is_dir(),
+            size: meta.len(),
+        },
+        Err(_) => PathStat {
+            exists: false,
+            is_file: false,
+            is_dir: false,
+            size: 0,
+        },
+    }
+}
+
+pub fn create_entry(path: impl AsRef<Path>, is_dir: bool, initial_content: &str) -> CoreResult<()> {
+    let p = path.as_ref();
+    if is_dir {
+        fs::create_dir_all(p)?;
+    } else {
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if !p.exists() {
+            fs::write(p, initial_content.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
+pub fn rename_entry(src: impl AsRef<Path>, dest: impl AsRef<Path>) -> CoreResult<()> {
+    let s = src.as_ref();
+    let d = dest.as_ref();
+    if !s.exists() {
+        return Err(CoreError::NotFound(s.display().to_string()));
+    }
+    if let Some(parent) = d.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(s, d)?;
+    Ok(())
+}
+
+pub fn delete_entry(path: impl AsRef<Path>) -> CoreResult<()> {
+    let p = path.as_ref();
+    if !p.exists() {
+        return Ok(());
+    }
+    if p.is_dir() {
+        fs::remove_dir_all(p)?;
+    } else {
+        fs::remove_file(p)?;
+    }
+    Ok(())
+}
+
+pub fn copy_entry(src: impl AsRef<Path>, dest: impl AsRef<Path>) -> CoreResult<()> {
+    let s = src.as_ref();
+    let d = dest.as_ref();
+    if !s.exists() {
+        return Err(CoreError::NotFound(s.display().to_string()));
+    }
+    if let Some(parent) = d.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(s, d)?;
+    Ok(())
+}
+
+pub fn read_dir_flat(dir: impl AsRef<Path>) -> CoreResult<Vec<String>> {
+    let d = dir.as_ref();
+    if !d.exists() || !d.is_dir() {
+        return Err(CoreError::NotFound(d.display().to_string()));
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(d)?.flatten() {
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(names)
+}
+
+pub fn read_file_base64(path: impl AsRef<Path>) -> CoreResult<String> {
+    let p = path.as_ref();
+    if !p.exists() {
+        return Err(CoreError::NotFound(p.display().to_string()));
+    }
+    let bytes = fs::read(p)?;
+    Ok(BASE64.encode(bytes))
+}
+
+pub fn write_file_base64(path: impl AsRef<Path>, b64: &str) -> CoreResult<()> {
+    let p = path.as_ref();
+    let bytes = BASE64
+        .decode(b64.trim())
+        .map_err(|e| CoreError::InvalidInput(format!("Invalid base64 payload: {e}")))?;
+    if let Some(parent) = p.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = p.with_extension("tmp.bin");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, p)?;
+    Ok(())
 }
 
 pub fn read_text_file(path: impl AsRef<Path>) -> CoreResult<String> {
@@ -221,5 +339,15 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].line_number, 2);
         assert!(hits[0].line_text.contains("MarkTextPro Rust Search Target"));
+
+        // CRUD & binary base64 ops
+        let bin = dir.path().join("bin/data.bin");
+        write_file_base64(&bin, "bWFya3RleHRwcm8=").unwrap();
+        assert_eq!(read_file_base64(&bin).unwrap(), "bWFya3RleHRwcm8=");
+        let moved = dir.path().join("bin/moved.bin");
+        rename_entry(&bin, &moved).unwrap();
+        assert!(path_stat(&moved).is_file);
+        delete_entry(&moved).unwrap();
+        assert!(!path_stat(&moved).exists);
     }
 }

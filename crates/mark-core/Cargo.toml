@@ -26,6 +26,7 @@ tower-http.workspace = true
 arboard.workspace = true
 zeroize.workspace = true
 directories.workspace = true
+base64 = "0.22"
 url = "2"
 
 [dev-dependencies]

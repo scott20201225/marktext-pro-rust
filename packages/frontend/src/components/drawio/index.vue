@@ -1,166 +1,110 @@
 <template>
-  <div ref="surfaceRef" class="drawio-surface" />
+  <div ref="surfaceRef" class="drawio-surface">
+    <iframe
+      v-if="iframeSrc"
+      ref="frameRef"
+      class="engine-frame"
+      :src="iframeSrc"
+      title="Draw.io Editor"
+      @load="onFrameLoad"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { usePreferencesStore } from '@/store/preferences'
-import { useLayoutStore } from '@/store/layout'
 import { useEditorStore } from '@/store/editor'
-import type { DrawioBounds } from '@shared/types/ipc'
-import { getDrawioConfiguration } from '@/util/drawioConfiguration'
+import { usePreferencesStore } from '@/store/preferences'
+import { coreDispatch } from '@/bridge/native'
+import { showNotice } from '@/services/noticeService'
 
 const surfaceRef = ref<HTMLDivElement | null>(null)
-const preferencesStore = usePreferencesStore()
-const layoutStore = useLayoutStore()
+const frameRef = ref<HTMLIFrameElement | null>(null)
+const iframeSrc = ref('')
+
 const editorStore = useEditorStore()
-const { zoom } = storeToRefs(preferencesStore)
+const preferencesStore = usePreferencesStore()
 const { currentFile } = storeToRefs(editorStore)
-const { preferenceLoaded } = storeToRefs(preferencesStore)
-const { rightColumn, sideBarWidth, showSideBar, showGitDrawer, gitDrawerHeight } = storeToRefs(layoutStore)
-let boundsSyncAnimationFrame = 0
-let themeObserver: MutationObserver | null = null
-let resizeObserver: ResizeObserver | null = null
-let lastConfiguration = ''
-let removeOpenedListener: (() => void) | null = null
+const { theme } = storeToRefs(preferencesStore)
 
-const syncConfiguration = (): void => {
-  const configuration = getDrawioConfiguration()
-  const fingerprint = JSON.stringify(configuration)
-  if (fingerprint === lastConfiguration) return
-  lastConfiguration = fingerprint
-  void window.electron.ipcRenderer.invoke('mt::drawio::configure', configuration)
-}
-
-const getBounds = (): DrawioBounds | null => {
-  const rect = surfaceRef.value?.getBoundingClientRect()
-  if (!rect) return null
-
-  const titleBarBottom = document.querySelector<HTMLElement>('.title-bar')?.getBoundingClientRect().bottom ?? 0
-  const top = Math.max(titleBarBottom, rect.top + 1)
-  const zoomFactor = window.electron.webFrame.getZoomFactor()
-  return {
-    x: (rect.left + 1) * zoomFactor,
-    y: top * zoomFactor,
-    width: Math.max(1, rect.width - 2) * zoomFactor,
-    height: Math.max(1, rect.bottom - 1 - top) * zoomFactor
+async function initEngine(): Promise<void> {
+  try {
+    const base = (await window.electron.ipcRenderer.invoke('mt::web-engines::base-url')) as string | null
+    if (base) {
+      const dark = document.body.classList.contains('dark') ? '1' : '0'
+      iframeSrc.value = `${base}/drawio/index.html?embed=1&proto=json&spin=1&dark=${dark}`
+    }
+  } catch {
+    iframeSrc.value = ''
   }
 }
 
-const showDrawio = async (): Promise<void> => {
-  await nextTick()
-  const bounds = getBounds()
-  if (bounds) await window.electron.ipcRenderer.invoke('mt::drawio::show', bounds)
-}
-
-const resumeAfterHostOverlay = (event?: Event): void => {
-  const surfaces = (event as CustomEvent<{ surfaces?: string[] }> | undefined)?.detail?.surfaces
-  if (Array.isArray(surfaces) && !surfaces.includes('drawio')) return
-  if (currentFile.value?.isDrawing) {
-    void showDrawio().then(() => {
-      if (surfaceRef.value) surfaceRef.value.style.backgroundImage = ''
-    })
+async function onFrameLoad(): Promise<void> {
+  const path = currentFile.value?.pathname
+  if (!path || !frameRef.value?.contentWindow) return
+  try {
+    const xml = await coreDispatch<string>('fs.readText', { path })
+    frameRef.value.contentWindow.postMessage(
+      JSON.stringify({
+        action: 'load',
+        xml,
+        autosave: 1
+      }),
+      '*'
+    )
+  } catch (err) {
+    showNotice({ type: 'error', message: `加载 Draw.io 失败: ${String(err)}` })
   }
 }
 
-const syncBounds = (): void => {
-  const bounds = getBounds()
-  if (bounds) window.electron.ipcRenderer.send('mt::drawio::set-bounds', bounds)
+const onDrawioMessage = (event: MessageEvent): void => {
+  if (typeof event.data !== 'string' || !currentFile.value?.isDrawing) return
+  try {
+    const msg = JSON.parse(event.data) as { event?: string; xml?: string }
+    if ((msg.event === 'save' || msg.event === 'autosave') && typeof msg.xml === 'string') {
+      const target = currentFile.value.pathname
+      if (target) {
+        void coreDispatch('fs.writeText', { path: target, content: msg.xml }).then(() => {
+          if (msg.event === 'save') showNotice({ type: 'success', message: 'Draw.io 图表已保存' })
+        })
+      }
+    }
+  } catch {
+    // Ignore non-JSON iframe messages
+  }
 }
 
-const syncBoundsDuringZoom = (duration = 220): void => {
-  if (boundsSyncAnimationFrame) window.cancelAnimationFrame(boundsSyncAnimationFrame)
-  const startedAt = window.performance.now()
-  const step = (): void => {
-    syncBounds()
-    if (window.performance.now() - startedAt < duration) {
-      boundsSyncAnimationFrame = window.requestAnimationFrame(step)
-    } else {
-      boundsSyncAnimationFrame = 0
+watch(
+  () => [currentFile.value?.pathname, theme.value],
+  () => {
+    if (currentFile.value?.isDrawing) {
+      void onFrameLoad()
     }
   }
-  boundsSyncAnimationFrame = window.requestAnimationFrame(step)
-}
+)
 
 onMounted(() => {
-  // The Drawio BrowserView is mounted before the parent finishes loading
-  // persisted preferences. Do not cache the default language/theme as the
-  // first configuration; the watcher below will send the real values once
-  // preferences are ready.
-  if (preferenceLoaded.value) syncConfiguration()
-  void showDrawio()
-  removeOpenedListener = window.electron.ipcRenderer.on('mt::drawio::opened', () => {
-    void showDrawio()
-  })
-  window.addEventListener('resize', syncBounds)
-  window.addEventListener('marknotepro:resume-native-editor', resumeAfterHostOverlay)
-  window.addEventListener('marktextpro:resume-native-editor', resumeAfterHostOverlay)
-  themeObserver = new MutationObserver(() => syncConfiguration())
-  themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] })
-  if (typeof ResizeObserver !== 'undefined' && surfaceRef.value) {
-    resizeObserver = new ResizeObserver(() => syncBounds())
-    resizeObserver.observe(surfaceRef.value)
-  }
+  window.addEventListener('message', onDrawioMessage)
+  void initEngine()
 })
-
-watch(preferenceLoaded, (loaded) => {
-  if (loaded) nextTick(syncConfiguration)
-})
-
-watch(zoom, () => {
-  syncBoundsDuringZoom()
-})
-
-watch(
-  () => preferencesStore.language,
-  () => syncConfiguration()
-)
-
-watch(
-  () => preferencesStore.theme,
-  () => nextTick(syncConfiguration)
-)
-
-watch(
-  [rightColumn, sideBarWidth, showSideBar, showGitDrawer, gitDrawerHeight],
-  () => {
-    nextTick(() => {
-      syncBounds()
-      window.requestAnimationFrame(syncBounds)
-    })
-  }
-)
 
 onBeforeUnmount(() => {
-  if (surfaceRef.value) surfaceRef.value.style.backgroundImage = ''
-  if (boundsSyncAnimationFrame) window.cancelAnimationFrame(boundsSyncAnimationFrame)
-  themeObserver?.disconnect()
-  themeObserver = null
-  resizeObserver?.disconnect()
-  resizeObserver = null
-  window.removeEventListener('resize', syncBounds)
-  window.removeEventListener('marknotepro:resume-native-editor', resumeAfterHostOverlay)
-  window.removeEventListener('marktextpro:resume-native-editor', resumeAfterHostOverlay)
-  removeOpenedListener?.()
-  removeOpenedListener = null
-  window.electron.ipcRenderer.send('mt::drawio::hide')
+  window.removeEventListener('message', onDrawioMessage)
 })
 </script>
 
 <style scoped>
 .drawio-surface {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 8px;
-  bottom: 0;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--editorColor) 8%, transparent);
-  box-shadow: 0 0 0 40px var(--editor-surround-bg);
-  background: transparent;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--mk-bg-canvas);
+}
+.engine-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
 }
 </style>

@@ -9,7 +9,9 @@ use crate::clipboard_svc::ClipboardService;
 use crate::config::ConfigStore;
 use crate::error::{CoreError, CoreResult};
 use crate::fs_search::{
-    list_directory_tree, read_text_file, search_workspace, write_text_file_atomic, SearchOptions,
+    copy_entry, create_entry, delete_entry, list_directory_tree, path_stat, read_dir_flat,
+    read_file_base64, read_text_file, rename_entry, search_workspace, write_file_base64,
+    write_text_file_atomic, SearchOptions,
 };
 use crate::git_engine::{GitCredentials, GitEngine};
 use crate::import_export::{classify_document, import_file_into_workspace};
@@ -122,6 +124,52 @@ impl CoreBridge {
                 let path = req_str(&params, "path")?;
                 let content = req_str(&params, "content")?;
                 write_text_file_atomic(path, content)?;
+                Ok(json!({ "ok": true }))
+            }
+            "fs.createFile" => {
+                let path = req_str(&params, "path")?;
+                let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                create_entry(path, false, content)?;
+                Ok(json!({ "ok": true }))
+            }
+            "fs.createDir" => {
+                let path = req_str(&params, "path")?;
+                create_entry(path, true, "")?;
+                Ok(json!({ "ok": true }))
+            }
+            "fs.rename" => {
+                let src = req_str(&params, "src")?;
+                let dest = req_str(&params, "dest")?;
+                rename_entry(src, dest)?;
+                Ok(json!({ "ok": true }))
+            }
+            "fs.delete" => {
+                let path = req_str(&params, "path")?;
+                delete_entry(path)?;
+                Ok(json!({ "ok": true }))
+            }
+            "fs.copyFile" => {
+                let src = req_str(&params, "src")?;
+                let dest = req_str(&params, "dest")?;
+                copy_entry(src, dest)?;
+                Ok(json!({ "ok": true }))
+            }
+            "fs.stat" => {
+                let path = req_str(&params, "path")?;
+                Ok(serde_json::to_value(path_stat(path))?)
+            }
+            "fs.readDir" => {
+                let path = req_str(&params, "path")?;
+                Ok(serde_json::to_value(read_dir_flat(path)?)?)
+            }
+            "fs.readBase64" => {
+                let path = req_str(&params, "path")?;
+                Ok(Value::String(read_file_base64(path)?))
+            }
+            "fs.writeBase64" => {
+                let path = req_str(&params, "path")?;
+                let data = req_str(&params, "base64")?;
+                write_file_base64(path, data)?;
                 Ok(json!({ "ok": true }))
             }
             "fs.tree" => {

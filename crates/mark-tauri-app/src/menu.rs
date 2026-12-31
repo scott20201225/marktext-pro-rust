@@ -16,7 +16,7 @@ pub fn build_unified_menu<R: Runtime>(
         .item(&MenuItem::with_id(app, "file.openFile", "Open File...", true, accel("file.openFile"))?)
         .item(&MenuItem::with_id(app, "file.openFolder", "Open Workspace...", true, accel("file.openFolder"))?)
         .separator()
-        .item(&MenuItem::with_id(app, "file.import", "Import...", true, accel("file.import"))?)
+        .item(&MenuItem::with_id(app, "file.import", "Import (Markdown / Drawio / MindMap / Docx / KDBX)...", true, accel("file.import"))?)
         .item(&MenuItem::with_id(app, "file.export", "Export...", true, accel("file.export"))?)
         .separator()
         .item(&MenuItem::with_id(app, "file.save", "Save", true, accel("file.save"))?)
@@ -55,12 +55,19 @@ pub fn build_unified_menu<R: Runtime>(
         .item(&MenuItem::with_id(app, "view.toggleTerminal", "Toggle Terminal", true, accel("view.toggleTerminal"))?)
         .build()?;
 
+    let tools_menu = SubmenuBuilder::new(app, "Tools")
+        .item(&MenuItem::with_id(app, "tools.clipboard", "Clipboard History", true, None::<&str>)?)
+        .item(&MenuItem::with_id(app, "tools.capture", "Screen Capture", true, None::<&str>)?)
+        .item(&MenuItem::with_id(app, "tools.lanShare", "LAN Share", true, None::<&str>)?)
+        .item(&MenuItem::with_id(app, "tools.newKdbx", "New KDBX Vault...", true, None::<&str>)?)
+        .build()?;
+
     let help_menu = SubmenuBuilder::new(app, "Help")
         .item(&MenuItem::with_id(app, "help.about", "About MarkText Pro", true, None::<&str>)?)
         .build()?;
 
     MenuBuilder::new(app)
-        .items(&[&file_menu, &edit_menu, &view_menu, &help_menu])
+        .items(&[&file_menu, &edit_menu, &view_menu, &tools_menu, &help_menu])
         .build()
 }
 
