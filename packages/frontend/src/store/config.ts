@@ -89,6 +89,11 @@ export interface UnifiedAppConfig {
   gitAuthorName: string
   gitAuthorEmail: string
   recentGitRepos: string[]
+  githubAccountLogin: string
+  githubAccountName: string
+  githubAccountEmail: string
+  githubAccountAvatar: string
+  githubAccessToken: string
   kdbxAutoLockMinutes: number
   terminalFontSize: number
   terminalFontFamily: string
@@ -212,6 +217,11 @@ export function createDefaultConfig(): UnifiedAppConfig {
     gitAuthorName: '',
     gitAuthorEmail: '',
     recentGitRepos: [],
+    githubAccountLogin: '',
+    githubAccountName: '',
+    githubAccountEmail: '',
+    githubAccountAvatar: '',
+    githubAccessToken: '',
     kdbxAutoLockMinutes: 5,
     terminalFontSize: 14,
     terminalFontFamily: 'JetBrains Mono, Menlo, monospace',

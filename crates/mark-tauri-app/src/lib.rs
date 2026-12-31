@@ -5,10 +5,10 @@ use std::process::Command;
 
 use axum::Router;
 use mark_core::CoreBridge;
-use serde::Deserialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tauri::window::Color;
-use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -265,6 +265,260 @@ fn sync_window_appearance(
     Ok(())
 }
 
+const GITHUB_OAUTH_CLIENT_ID: &str = "Ov23litUr9K01OEyjQg3";
+const GITHUB_OAUTH_CLIENT_SECRET: &str = "352270fc1b27bf15896c44e30f094fa5ab9147bd";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitHubOAuthUserPayload {
+    login: String,
+    name: String,
+    email: String,
+    avatar_url: String,
+    access_token: String,
+}
+
+fn extract_oauth_code(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = tauri::Url::parse(trimmed) {
+        for (k, v) in parsed.query_pairs() {
+            if k == "code" && !v.is_empty() {
+                return Some(v.into_owned());
+            }
+        }
+    }
+    if !trimmed.contains("://") && !trimmed.contains(' ') {
+        return Some(trimmed.to_string());
+    }
+    None
+}
+
+fn run_curl_json(args: &[&str]) -> Result<Value, String> {
+    let output = Command::new("curl")
+        .args(args)
+        .output()
+        .map_err(|e| format!("Failed to invoke curl: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("HTTP request failed: {stderr}"));
+    }
+    let body = String::from_utf8_lossy(&output.stdout);
+    serde_json::from_str::<Value>(&body).map_err(|e| format!("Invalid JSON response: {e}"))
+}
+
+fn exchange_github_code_blocking(code: &str) -> Result<GitHubOAuthUserPayload, String> {
+    let payload = json!({
+        "client_id": GITHUB_OAUTH_CLIENT_ID,
+        "client_secret": GITHUB_OAUTH_CLIENT_SECRET,
+        "code": code
+    })
+    .to_string();
+
+    let token_res = run_curl_json(&[
+        "-sS",
+        "-X",
+        "POST",
+        "https://github.com/login/oauth/access_token",
+        "-H",
+        "Accept: application/json",
+        "-H",
+        "Content-Type: application/json",
+        "-d",
+        &payload,
+    ])?;
+
+    if let Some(err) = token_res.get("error_description").and_then(|v| v.as_str()) {
+        return Err(err.to_string());
+    }
+    let access_token = token_res
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "GitHub OAuth did not return an access_token".to_string())?
+        .to_string();
+
+    let auth_header = format!("Authorization: Bearer {access_token}");
+    let user_res = run_curl_json(&[
+        "-sS",
+        "https://api.github.com/user",
+        "-H",
+        "Accept: application/vnd.github+json",
+        "-H",
+        "User-Agent: MarkText-Pro",
+        "-H",
+        &auth_header,
+    ])?;
+
+    let login = user_res
+        .get("login")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if login.is_empty() {
+        return Err("Failed to read GitHub user profile".to_string());
+    }
+    let name = user_res
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&login)
+        .to_string();
+    let avatar_url = user_res
+        .get("avatar_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let mut email = user_res
+        .get("email")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+
+    if email.is_empty() {
+        if let Ok(Value::Array(emails)) = run_curl_json(&[
+            "-sS",
+            "https://api.github.com/user/emails",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: MarkText-Pro",
+            "-H",
+            &auth_header,
+        ]) {
+            if let Some(primary) = emails
+                .iter()
+                .find(|e| e.get("primary").and_then(|v| v.as_bool()) == Some(true))
+                .or_else(|| emails.first())
+                .and_then(|e| e.get("email").and_then(|v| v.as_str()))
+            {
+                email = primary.to_string();
+            }
+        }
+    }
+
+    Ok(GitHubOAuthUserPayload {
+        login,
+        name,
+        email,
+        avatar_url,
+        access_token,
+    })
+}
+
+fn persist_and_emit_github_account(app: &AppHandle, account: &GitHubOAuthUserPayload) {
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut guard) = state.bridge.state.config.lock() {
+            let current = guard.get().clone();
+            let mut patch = json!({
+                "githubAccountLogin": account.login,
+                "githubAccountName": account.name,
+                "githubAccountEmail": account.email,
+                "githubAccountAvatar": account.avatar_url,
+                "githubAccessToken": account.access_token,
+            });
+            if current.git_author_name.trim().is_empty() {
+                patch["gitAuthorName"] = json!(account.name);
+            }
+            if current.git_author_email.trim().is_empty() && !account.email.trim().is_empty() {
+                patch["gitAuthorEmail"] = json!(account.email);
+            }
+            let _ = guard.apply_patch(patch);
+        }
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.emit("mark://github-oauth-complete", account);
+        let _ = main_win.set_focus();
+    } else {
+        let _ = app.emit("mark://github-oauth-complete", account);
+    }
+}
+
+fn handle_oauth_callback_async(app: AppHandle, url_or_code: String) {
+    let Some(code) = extract_oauth_code(&url_or_code) else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        let res = tokio::task::spawn_blocking(move || exchange_github_code_blocking(&code)).await;
+        match res {
+            Ok(Ok(account)) => persist_and_emit_github_account(&app, &account),
+            Ok(Err(err)) => {
+                let _ = app.emit("mark://github-oauth-error", err);
+            }
+            Err(err) => {
+                let _ = app.emit("mark://github-oauth-error", err.to_string());
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn get_github_oauth_url() -> String {
+    let state = format!(
+        "mtp-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    );
+    format!(
+        "https://github.com/login/oauth/authorize?client_id={GITHUB_OAUTH_CLIENT_ID}&scope=repo%20user%3Aemail%20read%3Aorg&state={state}"
+    )
+}
+
+#[tauri::command]
+async fn complete_github_oauth_code(
+    app: AppHandle,
+    code_or_url: String,
+) -> Result<GitHubOAuthUserPayload, String> {
+    let code = extract_oauth_code(&code_or_url)
+        .ok_or_else(|| "未检测到有效的 GitHub OAuth 授权码 (code)".to_string())?;
+    let account = tokio::task::spawn_blocking(move || exchange_github_code_blocking(&code))
+        .await
+        .map_err(|e| e.to_string())??;
+    persist_and_emit_github_account(&app, &account);
+    Ok(account)
+}
+
+#[tauri::command]
+fn open_github_oauth_window(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("github-oauth") {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let auth_url = get_github_oauth_url();
+    let parsed_url: tauri::Url = auth_url.parse().map_err(|e| format!("Invalid OAuth URL: {e}"))?;
+    let app_handle = app.clone();
+
+    WebviewWindowBuilder::new(&app, "github-oauth", WebviewUrl::External(parsed_url))
+        .title("登录 GitHub 账号 - MarkText Pro")
+        .inner_size(920.0, 680.0)
+        .center()
+        .on_navigation(move |nav_url| {
+            let s = nav_url.as_str();
+            if s.starts_with("marktextpro-github-auth://")
+                || s.starts_with("x-github-desktop-auth://")
+                || (nav_url.query_pairs().any(|(k, _)| k == "code") && !s.contains("github.com/login"))
+            {
+                let callback_str = s.to_string();
+                let handle_clone = app_handle.clone();
+                if let Some(win) = handle_clone.get_webview_window("github-oauth") {
+                    let _ = win.close();
+                }
+                handle_oauth_callback_async(handle_clone, callback_str);
+                return false;
+            }
+            true
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn capture_screen_native() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
@@ -380,6 +634,9 @@ pub fn run() {
             core_dispatch,
             sync_menu_accelerators,
             sync_window_appearance,
+            get_github_oauth_url,
+            open_github_oauth_window,
+            complete_github_oauth_code,
             capture_screen_native,
             open_utility_window,
             hide_utility_window,
@@ -390,6 +647,19 @@ pub fn run() {
             open_external_url,
             get_web_engines_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running MarkText Pro Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building MarkText Pro Tauri application")
+        .run(|app_handle, event| {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if let RunEvent::Opened { urls } = event {
+                for u in urls {
+                    let s = u.as_str().to_string();
+                    if s.starts_with("marktextpro-github-auth://")
+                        || s.starts_with("x-github-desktop-auth://")
+                    {
+                        handle_oauth_callback_async(app_handle.clone(), s);
+                    }
+                }
+            }
+        });
 }

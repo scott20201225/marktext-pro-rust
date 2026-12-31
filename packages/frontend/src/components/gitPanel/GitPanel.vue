@@ -119,15 +119,42 @@ const newBranchName = ref('')
 const stashMessage = ref('')
 const lastFetchedLabel = ref('刚刚')
 const busy = ref(false)
+const oauthWaiting = ref(false)
+const manualCallbackInput = ref('')
+const showManualAuth = ref(false)
+let unlistenOAuthComplete: (() => void) | null = null
+let unlistenOAuthError: (() => void) | null = null
+
+const signedInGitHub = computed(() => {
+  const login = configStore.config.githubAccountLogin
+  if (!login) return null
+  return {
+    login,
+    name: configStore.config.githubAccountName || login,
+    email: configStore.config.githubAccountEmail,
+    avatarUrl: configStore.config.githubAccountAvatar,
+    accessToken: configStore.config.githubAccessToken
+  }
+})
 
 const sessionCredentials = computed<GitCredentialsInput | undefined>(() => {
-  if (!authUsername.value.trim() && !authToken.value.trim() && !authSshKeyPath.value.trim()) {
+  const customUser = authUsername.value.trim()
+  const customToken = authToken.value.trim()
+  const sshKey = authSshKeyPath.value.trim()
+  const oauthUser = configStore.config.githubAccountLogin?.trim()
+  const oauthToken = configStore.config.githubAccessToken?.trim()
+
+  const username = customUser || oauthUser || undefined
+  const passwordOrToken = customToken || oauthToken || undefined
+  const sshPrivateKeyPath = sshKey || undefined
+
+  if (!username && !passwordOrToken && !sshPrivateKeyPath) {
     return undefined
   }
   return {
-    username: authUsername.value.trim() || undefined,
-    passwordOrToken: authToken.value.trim() || undefined,
-    sshPrivateKeyPath: authSshKeyPath.value.trim() || undefined
+    username,
+    passwordOrToken,
+    sshPrivateKeyPath
   }
 })
 
@@ -509,6 +536,68 @@ async function selectOrSwitchRepo(): Promise<void> {
   repoDropdownOpen.value = next
 }
 
+async function startBrowserOAuthWindow(): Promise<void> {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
+    showNotice({ type: 'warning', message: '请在桌面客户端中完成浏览器 OAuth 授权' })
+    return
+  }
+  oauthWaiting.value = true
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('open_github_oauth_window')
+  } catch (err) {
+    oauthWaiting.value = false
+    showNotice({ type: 'error', message: `打开授权窗口失败: ${String(err)}` })
+  }
+}
+
+async function startSystemBrowserOAuth(): Promise<void> {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
+  oauthWaiting.value = true
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const url = await invoke<string>('get_github_oauth_url')
+    await invoke('open_external_url', { url })
+    showNotice({ type: 'info', message: '已打开系统浏览器，请在浏览器中点击授权' })
+  } catch (err) {
+    oauthWaiting.value = false
+    showNotice({ type: 'error', message: `无法打开系统浏览器: ${String(err)}` })
+  }
+}
+
+async function submitOAuthCallbackCode(): Promise<void> {
+  const input = manualCallbackInput.value.trim()
+  if (!input || typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
+  busy.value = true
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('complete_github_oauth_code', { codeOrUrl: input })
+    manualCallbackInput.value = ''
+    oauthWaiting.value = false
+    await configStore.load()
+    showNotice({ type: 'success', message: 'GitHub 账号授权登录成功' })
+  } catch (err) {
+    showNotice({ type: 'error', message: `授权交换失败: ${String(err)}` })
+  } finally {
+    busy.value = false
+  }
+}
+
+async function signOutGitHub(): Promise<void> {
+  authUsername.value = ''
+  authToken.value = ''
+  authSshKeyPath.value = ''
+  oauthWaiting.value = false
+  await configStore.patch({
+    githubAccountLogin: '',
+    githubAccountName: '',
+    githubAccountEmail: '',
+    githubAccountAvatar: '',
+    githubAccessToken: ''
+  })
+  showNotice({ type: 'info', message: '已退出 GitHub 账号并清除本地授权' })
+}
+
 async function switchPanelMode(target: 'drawer' | 'fullscreen'): Promise<void> {
   preferencesStore.SET_SINGLE_PREFERENCE({ type: 'gitPanelMode', value: target })
   await configStore.patch({ gitPanelMode: target })
@@ -557,9 +646,27 @@ watch(
 
 onMounted(() => {
   void refreshRepo()
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      unlistenOAuthComplete = await listen<{ login?: string }>('mark://github-oauth-complete', async (ev) => {
+        oauthWaiting.value = false
+        await configStore.load()
+        showNotice({
+          type: 'success',
+          message: `GitHub 登录成功${ev.payload?.login ? `：@${ev.payload.login}` : ''}`
+        })
+      })
+      unlistenOAuthError = await listen<string>('mark://github-oauth-error', (ev) => {
+        oauthWaiting.value = false
+        showNotice({ type: 'error', message: `GitHub 授权失败: ${ev.payload || '未知错误'}` })
+      })
+    })
+  }
 })
 
 onUnmounted(() => {
+  unlistenOAuthComplete?.()
+  unlistenOAuthError?.()
   window.removeEventListener('pointermove', onDrawerResizeMove)
   window.removeEventListener('pointerup', stopDrawerResize)
   window.removeEventListener('blur', stopDrawerResize)
@@ -945,7 +1052,15 @@ onUnmounted(() => {
               <div class="ghd-commit-form">
                 <div class="ghd-summary-row">
                   <div class="ghd-avatar" title="Git Author">
-                    {{ (configStore.config.gitAuthorName || 'M')[0].toUpperCase() }}
+                    <img
+                      v-if="signedInGitHub?.avatarUrl"
+                      :src="signedInGitHub.avatarUrl"
+                      :alt="signedInGitHub.login"
+                      class="ghd-avatar-img"
+                    />
+                    <template v-else>
+                      {{ (configStore.config.gitAuthorName || signedInGitHub?.login || 'M')[0].toUpperCase() }}
+                    </template>
                   </div>
                   <input
                     v-model="commitSummary"
@@ -1091,26 +1206,91 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- GitHub Account / HTTPS PAT / SSH Credentials Modal -->
+    <!-- GitHub Account / Browser OAuth / Credentials Modal -->
     <div v-if="authDialogOpen" class="ghd-modal-backdrop" @click.self="authDialogOpen = false">
       <div class="ghd-modal-card">
-        <h3>GitHub 账号 / 远端凭证</h3>
-        <p class="ghd-modal-hint">用于私有仓库 Fetch / Pull / Push / Clone 鉴权（仅当前会话生效，不会写入外部配置文件）。</p>
-        <label class="ghd-modal-field">
-          <span>GitHub 用户名</span>
-          <input v-model="authUsername" class="ghd-input" placeholder="username" />
-        </label>
-        <label class="ghd-modal-field">
-          <span>Personal Access Token / 密码</span>
-          <input v-model="authToken" type="password" class="ghd-input" placeholder="ghp_..." />
-        </label>
-        <label class="ghd-modal-field">
-          <span>SSH 私钥路径（可选）</span>
-          <input v-model="authSshKeyPath" class="ghd-input" placeholder="~/.ssh/id_ed25519" />
-        </label>
+        <h3>GitHub 账号登录与凭证</h3>
+
+        <div v-if="signedInGitHub" class="ghd-account-card">
+          <img
+            v-if="signedInGitHub.avatarUrl"
+            :src="signedInGitHub.avatarUrl"
+            :alt="signedInGitHub.login"
+            class="ghd-account-avatar"
+          />
+          <div class="ghd-account-meta">
+            <strong>{{ signedInGitHub.name }}</strong>
+            <span>@{{ signedInGitHub.login }}{{ signedInGitHub.email ? ` · ${signedInGitHub.email}` : '' }}</span>
+          </div>
+          <button class="ghd-secondary-btn" type="button" @click="signOutGitHub">退出登录</button>
+        </div>
+
+        <template v-else>
+          <p class="ghd-modal-hint">
+            支持通过 GitHub OAuth 浏览器授权一键登录，或折叠区手动填写 PAT / SSH 密钥。
+          </p>
+          <div class="ghd-oauth-actions">
+            <button
+              class="ghd-primary-btn ghd-oauth-btn"
+              type="button"
+              :disabled="busy"
+              @click="startBrowserOAuthWindow"
+            >
+              通过浏览器授权登录 GitHub
+            </button>
+            <button
+              class="ghd-secondary-btn ghd-oauth-btn"
+              type="button"
+              :disabled="busy"
+              @click="startSystemBrowserOAuth"
+            >
+              在默认系统浏览器中打开授权页
+            </button>
+          </div>
+
+          <div v-if="oauthWaiting" class="ghd-oauth-fallback">
+            <span class="ghd-modal-hint">
+              等待浏览器回调…若授权页未自动跳回本应用，可将回调链接或 code 粘贴至此完成登录：
+            </span>
+            <div class="ghd-popover-search">
+              <input
+                v-model="manualCallbackInput"
+                class="ghd-input"
+                placeholder="marktextpro-github-auth://... 或 code"
+                @keydown.enter="submitOAuthCallbackCode"
+              />
+              <button class="ghd-primary-btn ghd-btn-compact" type="button" :disabled="busy" @click="submitOAuthCallbackCode">
+                完成授权
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <button
+          class="ghd-link-toggle"
+          type="button"
+          @click="showManualAuth = !showManualAuth"
+        >
+          {{ showManualAuth ? '▾ 收起手动 PAT / SSH 凭证' : '▸ 高级：手动填写 PAT / SSH 私钥' }}
+        </button>
+
+        <template v-if="showManualAuth">
+          <label class="ghd-modal-field">
+            <span>GitHub 用户名</span>
+            <input v-model="authUsername" class="ghd-input" placeholder="username" />
+          </label>
+          <label class="ghd-modal-field">
+            <span>Personal Access Token / 密码</span>
+            <input v-model="authToken" type="password" class="ghd-input" placeholder="ghp_..." />
+          </label>
+          <label class="ghd-modal-field">
+            <span>SSH 私钥路径（可选）</span>
+            <input v-model="authSshKeyPath" class="ghd-input" placeholder="~/.ssh/id_ed25519" />
+          </label>
+        </template>
+
         <div class="ghd-modal-actions">
-          <button class="ghd-secondary-btn" type="button" @click="authUsername = ''; authToken = ''; authSshKeyPath = ''; authDialogOpen = false">清除凭证</button>
-          <button class="ghd-primary-btn" type="button" @click="authDialogOpen = false">保存并关闭</button>
+          <button class="ghd-secondary-btn" type="button" @click="authDialogOpen = false">关闭</button>
         </div>
       </div>
     </div>
@@ -1812,5 +1992,70 @@ onUnmounted(() => {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 6px;
+}
+.ghd-avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.ghd-account-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--mk-border-strong);
+  background-color: var(--mk-bg-elevated);
+}
+.ghd-account-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.ghd-account-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.ghd-account-meta span {
+  font-size: 11px;
+  color: var(--mk-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ghd-oauth-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ghd-oauth-btn {
+  width: 100%;
+  height: 34px;
+}
+.ghd-oauth-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background-color: var(--mk-bg-elevated);
+  border: 1px solid var(--mk-border);
+}
+.ghd-link-toggle {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 12px;
+  color: var(--mk-text-secondary);
+  cursor: pointer;
+}
+.ghd-link-toggle:hover {
+  color: var(--mk-text-primary);
 }
 </style>
