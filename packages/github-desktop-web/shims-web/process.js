@@ -1,11 +1,11 @@
-const boot = (typeof window !== 'undefined' ? (window as any).__MTP_GHD_BOOT__ : null) || {}
+const boot = (typeof window !== 'undefined' ? window.__MTP_GHD_BOOT__ : null) || {}
 
-const proc: any = {
+const proc = {
   platform: boot.platform || 'darwin',
   arch: boot.arch || 'arm64',
   env: {
     NODE_ENV: 'production',
-    HOME: boot.home || '/Users/user',
+    HOME: boot.home || (boot.paths && boot.paths.home) || '/Users/user',
     PATH: '/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin',
     GIT_TERMINAL_PROMPT: '0',
     ...(boot.env || {})
@@ -15,12 +15,12 @@ const proc: any = {
     electron: '0.0.0',
     chrome: '120.0.0'
   },
-  resourcesPath: boot.userData || '/tmp',
+  resourcesPath: boot.userData || (boot.paths && boot.paths.userData) || '/tmp',
   execPath: '/usr/bin/MarkTextPro',
   pid: 1,
   argv: ['MarkTextPro'],
   cwd: () => boot.cwd || '/',
-  nextTick: (fn: (...args: any[]) => void, ...args: any[]) => {
+  nextTick: (fn, ...args) => {
     Promise.resolve().then(() => fn(...args))
   },
   on: () => proc,
@@ -28,7 +28,7 @@ const proc: any = {
   off: () => proc,
   removeListener: () => proc,
   emit: () => false,
-  hrtime: (prev?: [number, number]) => {
+  hrtime: (prev) => {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
     const sec = Math.floor(now / 1000)
     const ns = Math.floor((now % 1000) * 1e6)
@@ -43,4 +43,4 @@ const proc: any = {
   }
 }
 
-export = proc
+module.exports = proc

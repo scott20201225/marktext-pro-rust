@@ -7,8 +7,20 @@ import { pathToFileURL } from 'url'
  *
  * @param pathSegments array of path segments to resolve
  */
-export const encodePathAsUrl = (...pathSegments: string[]) =>
-  pathToFileURL(Path.resolve(...pathSegments)).toString()
+export const encodePathAsUrl = (...pathSegments: string[]) => {
+  const resolved = Path.resolve(...pathSegments)
+  if (typeof window !== 'undefined' && /^https?:/.test(window.location.protocol)) {
+    const idx = resolved.indexOf('/static/')
+    if (idx !== -1) {
+      return `.${resolved.slice(idx)}`
+    }
+    if (resolved.startsWith('/static/')) {
+      return `.${resolved}`
+    }
+    return `./${resolved.replace(/^\/+/, '')}`
+  }
+  return pathToFileURL(resolved).toString()
+}
 
 /**
  * Resolve one or more path sequences into an absolute path underneath

@@ -91,10 +91,10 @@ const config: webpack.Configuration = {
       util$: path.resolve(__dirname, 'shims-web/util.ts'),
       stream$: path.resolve(__dirname, 'shims-web/stream.ts'),
       timers$: path.resolve(__dirname, 'shims-web/timers.ts'),
-      assert$: path.resolve(__dirname, 'shims-web/assert.ts'),
+      assert$: path.resolve(__dirname, 'shims-web/assert.js'),
       buffer: path.join(marktextProPnpm, 'buffer@5.7.1/node_modules/buffer/index.js'),
       events: path.join(marktextProPnpm, 'events@3.3.0/node_modules/events/events.js'),
-      process: path.resolve(__dirname, 'shims-web/process.ts'),
+      process: path.resolve(__dirname, 'shims-web/process.js'),
       'app-path': path.resolve(__dirname, 'shims-web/noop.ts'),
       which: path.resolve(__dirname, 'shims-web/noop.ts'),
       'fs-admin': path.resolve(__dirname, 'shims-web/noop.ts'),
@@ -128,7 +128,7 @@ const config: webpack.Configuration = {
     }),
     new webpack.ProvidePlugin({
       Buffer: ['buffer', 'Buffer'],
-      process: path.resolve(__dirname, 'shims-web/process.ts')
+      process: path.resolve(__dirname, 'shims-web/process.js')
     }),
     new webpack.DefinePlugin({
       __OAUTH_CLIENT_ID__: JSON.stringify('Ov23litUr9K01OEyjQg3'),
