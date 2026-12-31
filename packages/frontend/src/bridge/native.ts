@@ -119,6 +119,21 @@ export async function openUtilityWindow(
   window.location.hash = `#/${kind}`
 }
 
+export async function hideUtilityWindow(kind: 'capture' | 'pin' | 'clipboard'): Promise<void> {
+  if (detectRuntime() === 'tauri') {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('hide_utility_window', { kind })
+  }
+}
+
+export async function captureScreenNative(): Promise<boolean> {
+  if (detectRuntime() === 'tauri') {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<boolean>('capture_screen_native')
+  }
+  return false
+}
+
 export async function onHostCommand(handler: (commandId: string) => void): Promise<() => void> {
   if (detectRuntime() === 'tauri') {
     const { listen } = await import('@tauri-apps/api/event')

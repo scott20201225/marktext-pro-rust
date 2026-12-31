@@ -377,6 +377,38 @@ impl CoreBridge {
                 GitEngine::push(&p.repo_path, &p.remote, &p.branch, p.force, p.creds.as_ref())?;
                 Ok(json!({ "ok": true }))
             }
+            "git.clone" => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct P {
+                    url: String,
+                    target_dir: String,
+                    creds: Option<GitCredentials>,
+                }
+                let p: P = serde_json::from_value(params)?;
+                let root = GitEngine::clone_repo(&p.url, &p.target_dir, p.creds.as_ref())?;
+                Ok(Value::String(root.to_string_lossy().into_owned()))
+            }
+            "git.pull" => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct P {
+                    repo_path: String,
+                    #[serde(default = "default_remote")]
+                    remote: String,
+                    branch: String,
+                    creds: Option<GitCredentials>,
+                }
+                let p: P = serde_json::from_value(params)?;
+                let status = GitEngine::pull(&p.repo_path, &p.remote, &p.branch, p.creds.as_ref())?;
+                Ok(json!({ "ok": true, "status": status }))
+            }
+            "git.ignore" => {
+                let repo = req_str(&params, "repoPath")?;
+                let pattern = req_str(&params, "pattern")?;
+                GitEngine::add_ignore_pattern(repo, pattern)?;
+                Ok(json!({ "ok": true }))
+            }
 
             // KDBX Vault
             "kdbx.open" => {
@@ -480,6 +512,16 @@ impl CoreBridge {
             "clipboard.list" => {
                 let mut guard = self.state.clipboard.lock().map_err(lock_err)?;
                 Ok(serde_json::to_value(guard.list())?)
+            }
+            "clipboard.togglePin" => {
+                let id = req_str(&params, "id")?;
+                let mut guard = self.state.clipboard.lock().map_err(lock_err)?;
+                Ok(serde_json::to_value(guard.toggle_pin(id))?)
+            }
+            "clipboard.delete" => {
+                let id = req_str(&params, "id")?;
+                let mut guard = self.state.clipboard.lock().map_err(lock_err)?;
+                Ok(json!({ "deleted": guard.delete_entry(id) }))
             }
             "clipboard.clear" => {
                 let mut guard = self.state.clipboard.lock().map_err(lock_err)?;

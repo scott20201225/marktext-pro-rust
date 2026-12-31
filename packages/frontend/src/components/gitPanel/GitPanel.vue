@@ -34,6 +34,18 @@ interface GitCommitItem {
   timestamp: number
 }
 
+interface GitStashEntry {
+  index: number
+  message: string
+  sha: string
+}
+
+interface GitCredentialsInput {
+  username?: string
+  passwordOrToken?: string
+  sshPrivateKeyPath?: string
+}
+
 interface GitRepoSummary {
   root: string
   currentBranch: string
@@ -75,6 +87,7 @@ const repoRoot = ref(props.workspacePath || '')
 const summary = ref<GitRepoSummary | null>(null)
 const branches = ref<GitBranchInfo[]>([])
 const history = ref<GitCommitItem[]>([])
+const stashes = ref<GitStashEntry[]>([])
 const selectedTab = ref<'changes' | 'history'>('changes')
 const filterQuery = ref('')
 const filterPopoverOpen = ref(false)
@@ -90,11 +103,47 @@ const selectedCommit = ref<GitCommitItem | null>(null)
 const commitSummary = ref('')
 const commitDescription = ref('')
 const amendCommit = ref(false)
+const repoDropdownOpen = ref(false)
 const branchDropdownOpen = ref(false)
 const syncDropdownOpen = ref(false)
+const stashDropdownOpen = ref(false)
+const cloneDialogOpen = ref(false)
+const authDialogOpen = ref(false)
+const cloneUrl = ref('')
+const cloneTargetDir = ref('')
+const authUsername = ref('')
+const authToken = ref('')
+const authSshKeyPath = ref('')
+const branchFilter = ref('')
 const newBranchName = ref('')
+const stashMessage = ref('')
 const lastFetchedLabel = ref('刚刚')
 const busy = ref(false)
+
+const sessionCredentials = computed<GitCredentialsInput | undefined>(() => {
+  if (!authUsername.value.trim() && !authToken.value.trim() && !authSshKeyPath.value.trim()) {
+    return undefined
+  }
+  return {
+    username: authUsername.value.trim() || undefined,
+    passwordOrToken: authToken.value.trim() || undefined,
+    sshPrivateKeyPath: authSshKeyPath.value.trim() || undefined
+  }
+})
+
+const filteredLocalBranches = computed(() => {
+  const q = branchFilter.value.trim().toLowerCase()
+  return branches.value.filter(
+    (b) => !b.isRemote && (!q || b.name.toLowerCase().includes(q))
+  )
+})
+
+const filteredRemoteBranches = computed(() => {
+  const q = branchFilter.value.trim().toLowerCase()
+  return branches.value.filter(
+    (b) => b.isRemote && (!q || b.name.toLowerCase().includes(q))
+  )
+})
 
 // Drawer resize state — tracked in memory during drag and written once on pointerup/blur
 const draftHeight = ref<number>(configStore.config.gitDrawerHeight || 340)
@@ -140,22 +189,35 @@ const diffLines = computed(() => {
   })
 })
 
+async function recordRecentRepo(rootPath: string): Promise<void> {
+  if (!rootPath) return
+  const existing = configStore.config.recentGitRepos || []
+  const next = [rootPath, ...existing.filter((p) => p !== rootPath)].slice(0, 12)
+  await configStore.patch({ recentGitRepos: next }).catch(() => {})
+}
+
 async function refreshRepo(): Promise<void> {
   if (!repoRoot.value) {
     summary.value = null
+    branches.value = []
+    history.value = []
+    stashes.value = []
     return
   }
   try {
     const discovered = await coreDispatch<string>('git.discover', { path: repoRoot.value })
     repoRoot.value = discovered
-    const [sum, brs, hist] = await Promise.all([
+    void recordRecentRepo(discovered)
+    const [sum, brs, hist, st] = await Promise.all([
       coreDispatch<GitRepoSummary>('git.summary', { repoPath: discovered }),
       coreDispatch<GitBranchInfo[]>('git.branches', { repoPath: discovered }),
-      coreDispatch<GitCommitItem[]>('git.log', { repoPath: discovered, limit: 80 })
+      coreDispatch<GitCommitItem[]>('git.log', { repoPath: discovered, limit: 80 }),
+      coreDispatch<GitStashEntry[]>('git.stashList', { repoPath: discovered }).catch(() => [])
     ])
     summary.value = sum
     branches.value = brs
     history.value = hist
+    stashes.value = st
 
     if (selectedTab.value === 'changes') {
       const next =
@@ -230,6 +292,117 @@ async function discardFile(item: GitChangedFile): Promise<void> {
   await refreshRepo()
 }
 
+async function ignoreFile(item: GitChangedFile): Promise<void> {
+  if (!repoRoot.value) return
+  await coreDispatch('git.ignore', { repoPath: repoRoot.value, pattern: item.path })
+  showNotice({ type: 'success', message: `已将 ${item.path} 添加到 .gitignore` })
+  await refreshRepo()
+}
+
+async function deleteBranch(name: string): Promise<void> {
+  if (!repoRoot.value) return
+  try {
+    await coreDispatch('git.deleteBranch', { repoPath: repoRoot.value, name, force: false })
+    showNotice({ type: 'success', message: `已删除分支 ${name}` })
+    await refreshRepo()
+  } catch (err) {
+    showNotice({ type: 'error', message: `删除分支失败: ${String(err)}` })
+  }
+}
+
+async function saveStash(): Promise<void> {
+  if (!repoRoot.value) return
+  try {
+    await coreDispatch('git.stashSave', {
+      repoPath: repoRoot.value,
+      message: stashMessage.value.trim() || 'WIP via MarkText Pro'
+    })
+    stashMessage.value = ''
+    showNotice({ type: 'success', message: '已暂存当前更改 (Stash)' })
+    await refreshRepo()
+  } catch (err) {
+    showNotice({ type: 'error', message: `暂存失败: ${String(err)}` })
+  }
+}
+
+async function popStash(index: number): Promise<void> {
+  if (!repoRoot.value) return
+  try {
+    await coreDispatch('git.stashPop', { repoPath: repoRoot.value, index })
+    stashDropdownOpen.value = false
+    showNotice({ type: 'success', message: '已恢复 Stash 更改' })
+    await refreshRepo()
+  } catch (err) {
+    showNotice({ type: 'error', message: `恢复 Stash 失败: ${String(err)}` })
+  }
+}
+
+async function syncPull(): Promise<void> {
+  if (!repoRoot.value || !summary.value) return
+  busy.value = true
+  syncDropdownOpen.value = false
+  try {
+    const res = await coreDispatch<{ ok: boolean; status: string }>('git.pull', {
+      repoPath: repoRoot.value,
+      remote: 'origin',
+      branch: summary.value.currentBranch,
+      creds: sessionCredentials.value
+    })
+    showNotice({ type: 'success', message: res.status || '已拉取远端更新' })
+    await refreshRepo()
+  } catch (err) {
+    showNotice({ type: 'error', message: `Pull 失败: ${String(err)}` })
+  } finally {
+    busy.value = false
+  }
+}
+
+async function pickLocalRepoFolder(): Promise<void> {
+  repoDropdownOpen.value = false
+  await openWorkspaceFolder()
+}
+
+async function openRecentRepo(path: string): Promise<void> {
+  repoDropdownOpen.value = false
+  repoRoot.value = path
+  await refreshRepo()
+}
+
+async function pickCloneTargetFolder(): Promise<void> {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const picked = await invoke<string | null>('pick_open_folder', { title: '选择克隆目标目录' })
+    if (picked) cloneTargetDir.value = picked
+  }
+}
+
+async function submitCloneRepo(): Promise<void> {
+  const url = cloneUrl.value.trim()
+  const dir = cloneTargetDir.value.trim()
+  if (!url || !dir) {
+    showNotice({ type: 'warning', message: '请填写仓库 URL 并选择目标目录' })
+    return
+  }
+  busy.value = true
+  try {
+    const clonedPath = await coreDispatch<string>('git.clone', {
+      url,
+      targetDir: dir,
+      creds: sessionCredentials.value
+    })
+    cloneDialogOpen.value = false
+    cloneUrl.value = ''
+    repoRoot.value = clonedPath
+    await openWorkspaceFolder(clonedPath)
+    await refreshRepo()
+    showNotice({ type: 'success', message: '仓库克隆成功' })
+  } catch (err) {
+    showNotice({ type: 'error', message: `克隆失败: ${String(err)}` })
+  } finally {
+    busy.value = false
+  }
+}
+
 async function doCommit(): Promise<void> {
   if (!repoRoot.value || !commitSummary.value.trim()) return
   busy.value = true
@@ -288,7 +461,11 @@ async function syncFetch(): Promise<void> {
   if (!repoRoot.value) return
   busy.value = true
   try {
-    await coreDispatch('git.fetch', { repoPath: repoRoot.value, remote: 'origin' })
+    await coreDispatch('git.fetch', {
+      repoPath: repoRoot.value,
+      remote: 'origin',
+      creds: sessionCredentials.value
+    })
     lastFetchedLabel.value = '刚刚'
     showNotice({ type: 'success', message: '已获取远端更新' })
     await refreshRepo()
@@ -307,7 +484,8 @@ async function syncPush(): Promise<void> {
     await coreDispatch('git.push', {
       repoPath: repoRoot.value,
       remote: 'origin',
-      branch: summary.value.currentBranch
+      branch: summary.value.currentBranch,
+      creds: sessionCredentials.value
     })
     showNotice({ type: 'success', message: `已推送 ${summary.value.currentBranch}` })
     await refreshRepo()
@@ -318,13 +496,22 @@ async function syncPush(): Promise<void> {
   }
 }
 
-async function switchPanelMode(target: 'drawer' | 'fullscreen'): Promise<void> {
-  preferencesStore.SET_SINGLE_PREFERENCE({ type: 'gitPanelMode', value: target })
-  await configStore.patch({ gitPanelMode: target })
+function closeAllPopovers(): void {
+  repoDropdownOpen.value = false
+  branchDropdownOpen.value = false
+  syncDropdownOpen.value = false
+  stashDropdownOpen.value = false
 }
 
 async function selectOrSwitchRepo(): Promise<void> {
-  await openWorkspaceFolder()
+  const next = !repoDropdownOpen.value
+  closeAllPopovers()
+  repoDropdownOpen.value = next
+}
+
+async function switchPanelMode(target: 'drawer' | 'fullscreen'): Promise<void> {
+  preferencesStore.SET_SINGLE_PREFERENCE({ type: 'gitPanelMode', value: target })
+  await configStore.patch({ gitPanelMode: target })
 }
 
 function returnToWorkspace(): void {
@@ -438,22 +625,53 @@ onUnmounted(() => {
         <!-- Exact GitHub Desktop Left-Aligned 3-Slot Toolbar -->
         <header class="ghd-toolbar">
           <!-- Slot 1: Current Repository -->
-          <button
-            class="ghd-toolbar-btn ghd-repo-btn"
-            type="button"
-            :title="summary?.root || repoRoot || '点击切换/打开本地 Git 仓库'"
-            @click="selectOrSwitchRepo"
-          >
-            <svg class="ghd-tb-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <rect x="4" y="11" width="16" height="10" rx="2" />
-              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-            </svg>
-            <span class="ghd-tb-text">
-              <span class="ghd-tb-title">当前仓库</span>
-              <strong class="ghd-tb-val">{{ repoDisplayName }}</strong>
-            </span>
-            <span class="ghd-caret">▾</span>
-          </button>
+          <div class="ghd-popover-anchor">
+            <button
+              class="ghd-toolbar-btn ghd-repo-btn"
+              type="button"
+              :title="summary?.root || repoRoot || '点击切换/打开或克隆 Git 仓库'"
+              @click="selectOrSwitchRepo"
+            >
+              <svg class="ghd-tb-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              <span class="ghd-tb-text">
+                <span class="ghd-tb-title">当前仓库</span>
+                <strong class="ghd-tb-val">{{ repoDisplayName }}</strong>
+              </span>
+              <span class="ghd-caret">▾</span>
+            </button>
+
+            <div v-if="repoDropdownOpen" class="ghd-popover-card ghd-repo-menu">
+              <div class="ghd-popover-section-title">操作</div>
+              <button class="ghd-popover-row" type="button" @click="pickLocalRepoFolder">
+                <span>添加本地仓库 / 打开工作区...</span>
+              </button>
+              <button class="ghd-popover-row" type="button" @click="cloneDialogOpen = true; closeAllPopovers()">
+                <span>克隆远程仓库 (Git Clone)...</span>
+              </button>
+              <button class="ghd-popover-row" type="button" @click="authDialogOpen = true; closeAllPopovers()">
+                <span>GitHub 账号 / HTTPS 凭证配置...</span>
+              </button>
+              <template v-if="(configStore.config.recentGitRepos || []).length > 0">
+                <div class="ghd-popover-section-title">最近仓库</div>
+                <div class="ghd-popover-list">
+                  <button
+                    v-for="r in configStore.config.recentGitRepos"
+                    :key="r"
+                    class="ghd-popover-row"
+                    :class="{ active: r === (summary?.root || repoRoot) }"
+                    type="button"
+                    :title="r"
+                    @click="openRecentRepo(r)"
+                  >
+                    <span class="ghd-truncate">{{ r.split(/[\\/]/).pop() || r }}</span>
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
 
           <!-- Slot 2: Current Branch -->
           <div class="ghd-popover-anchor">
@@ -461,7 +679,7 @@ onUnmounted(() => {
               class="ghd-toolbar-btn ghd-branch-btn"
               type="button"
               :disabled="!summary"
-              @click="branchDropdownOpen = !branchDropdownOpen; syncDropdownOpen = false"
+              @click="branchDropdownOpen = !branchDropdownOpen; repoDropdownOpen = false; syncDropdownOpen = false; stashDropdownOpen = false"
             >
               <svg class="ghd-tb-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <line x1="6" y1="3" x2="6" y2="15" />
@@ -476,41 +694,71 @@ onUnmounted(() => {
               <span class="ghd-caret">▾</span>
             </button>
 
-            <div v-if="branchDropdownOpen" class="ghd-popover-card">
+            <div v-if="branchDropdownOpen" class="ghd-popover-card ghd-branch-menu">
+              <div class="ghd-popover-search">
+                <input
+                  v-model="branchFilter"
+                  class="ghd-input"
+                  placeholder="筛选分支..."
+                />
+              </div>
               <div class="ghd-popover-search">
                 <input
                   v-model="newBranchName"
                   class="ghd-input"
-                  placeholder="新分支名称..."
+                  placeholder="基于当前分支新建..."
                   @keydown.enter="createBranch"
                 />
                 <button class="ghd-primary-btn ghd-btn-compact" type="button" @click="createBranch">
                   新建
                 </button>
               </div>
+              <div class="ghd-popover-section-title">本地分支</div>
               <div class="ghd-popover-list">
-                <button
-                  v-for="b in branches.filter((x) => !x.isRemote)"
+                <div
+                  v-for="b in filteredLocalBranches"
                   :key="b.name"
-                  class="ghd-popover-row"
+                  class="ghd-popover-row ghd-branch-row"
                   :class="{ active: b.isCurrent }"
-                  type="button"
                   @click="switchBranch(b.name)"
                 >
-                  <span>{{ b.name }}</span>
-                  <span v-if="b.ahead || b.behind" class="ghd-sync-counts">↑{{ b.ahead }} ↓{{ b.behind }}</span>
-                </button>
+                  <span class="ghd-truncate">{{ b.name }}</span>
+                  <span class="ghd-branch-row-actions">
+                    <span v-if="b.ahead || b.behind" class="ghd-sync-counts">↑{{ b.ahead }} ↓{{ b.behind }}</span>
+                    <button
+                      v-if="!b.isCurrent"
+                      class="ghd-mini-danger"
+                      type="button"
+                      title="删除分支"
+                      @click.stop="deleteBranch(b.name)"
+                    >✕</button>
+                  </span>
+                </div>
               </div>
+              <template v-if="filteredRemoteBranches.length > 0">
+                <div class="ghd-popover-section-title">远端分支</div>
+                <div class="ghd-popover-list">
+                  <button
+                    v-for="rb in filteredRemoteBranches"
+                    :key="rb.name"
+                    class="ghd-popover-row"
+                    type="button"
+                    @click="switchBranch(rb.name)"
+                  >
+                    <span class="ghd-truncate">{{ rb.name }}</span>
+                  </button>
+                </div>
+              </template>
             </div>
           </div>
 
-          <!-- Slot 3: Fetch / Push origin + Dropdown -->
+          <!-- Slot 3: Fetch / Pull / Push origin + Stash + Dropdown -->
           <div class="ghd-popover-anchor ghd-sync-group">
             <button
               class="ghd-toolbar-btn ghd-sync-btn"
               type="button"
               :disabled="busy || !summary"
-              @click="summary?.ahead ? syncPush() : syncFetch()"
+              @click="summary?.behind ? syncPull() : (summary?.ahead ? syncPush() : syncFetch())"
             >
               <svg class="ghd-tb-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
@@ -520,7 +768,7 @@ onUnmounted(() => {
               </svg>
               <span class="ghd-tb-text">
                 <strong class="ghd-tb-val">
-                  {{ summary?.ahead ? `推送 origin` : `获取 origin` }}
+                  {{ summary?.behind ? '拉取 origin' : (summary?.ahead ? '推送 origin' : '获取 origin') }}
                 </strong>
                 <span class="ghd-tb-title">上次获取 {{ lastFetchedLabel }}</span>
               </span>
@@ -533,7 +781,7 @@ onUnmounted(() => {
               class="ghd-toolbar-btn ghd-sync-more"
               type="button"
               :disabled="busy || !summary"
-              @click="syncDropdownOpen = !syncDropdownOpen; branchDropdownOpen = false"
+              @click="syncDropdownOpen = !syncDropdownOpen; repoDropdownOpen = false; branchDropdownOpen = false; stashDropdownOpen = false"
             >
               ▾
             </button>
@@ -542,8 +790,17 @@ onUnmounted(() => {
               <button class="ghd-popover-row" type="button" @click="syncFetch(); syncDropdownOpen = false">
                 获取远端 (Fetch origin)
               </button>
+              <button class="ghd-popover-row" type="button" @click="syncPull(); syncDropdownOpen = false">
+                拉取更新 (Pull origin)
+              </button>
               <button class="ghd-popover-row" type="button" @click="syncPush(); syncDropdownOpen = false">
                 推送当前分支 (Push)
+              </button>
+              <button class="ghd-popover-row" type="button" @click="saveStash(); syncDropdownOpen = false">
+                暂存所有更改 (Stash Changes)
+              </button>
+              <button class="ghd-popover-row" type="button" @click="authDialogOpen = true; syncDropdownOpen = false">
+                GitHub 账号 / 推送凭证...
               </button>
               <button
                 class="ghd-popover-row"
@@ -552,6 +809,31 @@ onUnmounted(() => {
               >
                 {{ embeddedDrawer ? '切换为独立全屏模式' : '切换为工作区底栏模式' }}
               </button>
+            </div>
+          </div>
+
+          <!-- Stash Popover Button when stashes exist -->
+          <div v-if="summary && stashes.length > 0" class="ghd-popover-anchor">
+            <button
+              class="ghd-toolbar-btn ghd-stash-btn"
+              type="button"
+              title="查看 Stash 暂存"
+              @click="stashDropdownOpen = !stashDropdownOpen; repoDropdownOpen = false; branchDropdownOpen = false; syncDropdownOpen = false"
+            >
+              <span class="ghd-tb-text">
+                <span class="ghd-tb-title">暂存区 (Stash)</span>
+                <strong class="ghd-tb-val">{{ stashes.length }} 项暂存</strong>
+              </span>
+              <span class="ghd-caret">▾</span>
+            </button>
+            <div v-if="stashDropdownOpen" class="ghd-popover-card">
+              <div class="ghd-popover-section-title">暂存记录</div>
+              <div class="ghd-popover-list">
+                <div v-for="s in stashes" :key="s.sha" class="ghd-popover-row ghd-branch-row">
+                  <span class="ghd-truncate" :title="s.message">{{ s.message }}</span>
+                  <button class="ghd-primary-btn ghd-btn-compact" type="button" @click="popStash(s.index)">恢复</button>
+                </div>
+              </div>
             </div>
           </div>
         </header>
@@ -640,6 +922,14 @@ onUnmounted(() => {
                   <button
                     class="ghd-discard-btn"
                     type="button"
+                    title="添加到 .gitignore"
+                    @click.stop="ignoreFile(item)"
+                  >
+                    ⊘
+                  </button>
+                  <button
+                    class="ghd-discard-btn"
+                    type="button"
                     title="撤销更改"
                     @click.stop="discardFile(item)"
                   >
@@ -707,11 +997,27 @@ onUnmounted(() => {
 
           <!-- Right Diff Area -->
           <main class="ghd-diff-pane">
-            <template v-if="!summary">
+            <template v-if="!repoRoot">
               <div class="ghd-empty-diff">
-                <p>当前目录尚未打开或初始化 Git 仓库</p>
+                <p>尚未打开任何 Git 仓库</p>
+                <div class="ghd-empty-actions">
+                  <button class="ghd-primary-btn" type="button" @click="pickLocalRepoFolder">
+                    打开本地仓库...
+                  </button>
+                  <button class="ghd-secondary-btn" type="button" @click="cloneDialogOpen = true">
+                    克隆远程仓库...
+                  </button>
+                  <button class="ghd-secondary-btn" type="button" @click="authDialogOpen = true">
+                    配置 GitHub 账号 / 凭证
+                  </button>
+                </div>
+              </div>
+            </template>
+
+            <template v-else-if="!summary">
+              <div class="ghd-empty-diff">
+                <p>当前目录尚未初始化 Git 仓库</p>
                 <button
-                  v-if="repoRoot"
                   class="ghd-primary-btn"
                   type="button"
                   @click="initRepoHere"
@@ -757,6 +1063,54 @@ onUnmounted(() => {
               </div>
             </template>
           </main>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clone Remote Repository Modal -->
+    <div v-if="cloneDialogOpen" class="ghd-modal-backdrop" @click.self="cloneDialogOpen = false">
+      <div class="ghd-modal-card">
+        <h3>克隆远程仓库 (Git Clone)</h3>
+        <label class="ghd-modal-field">
+          <span>仓库 URL</span>
+          <input v-model="cloneUrl" class="ghd-input" placeholder="https://github.com/user/repo.git" />
+        </label>
+        <label class="ghd-modal-field">
+          <span>本地目标路径</span>
+          <div class="ghd-popover-search">
+            <input v-model="cloneTargetDir" class="ghd-input" placeholder="/path/to/local/folder" />
+            <button class="ghd-secondary-btn" type="button" @click="pickCloneTargetFolder">浏览...</button>
+          </div>
+        </label>
+        <div class="ghd-modal-actions">
+          <button class="ghd-secondary-btn" type="button" @click="cloneDialogOpen = false">取消</button>
+          <button class="ghd-primary-btn" type="button" :disabled="busy" @click="submitCloneRepo">
+            {{ busy ? '克隆中...' : '克隆' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- GitHub Account / HTTPS PAT / SSH Credentials Modal -->
+    <div v-if="authDialogOpen" class="ghd-modal-backdrop" @click.self="authDialogOpen = false">
+      <div class="ghd-modal-card">
+        <h3>GitHub 账号 / 远端凭证</h3>
+        <p class="ghd-modal-hint">用于私有仓库 Fetch / Pull / Push / Clone 鉴权（仅当前会话生效，不会写入外部配置文件）。</p>
+        <label class="ghd-modal-field">
+          <span>GitHub 用户名</span>
+          <input v-model="authUsername" class="ghd-input" placeholder="username" />
+        </label>
+        <label class="ghd-modal-field">
+          <span>Personal Access Token / 密码</span>
+          <input v-model="authToken" type="password" class="ghd-input" placeholder="ghp_..." />
+        </label>
+        <label class="ghd-modal-field">
+          <span>SSH 私钥路径（可选）</span>
+          <input v-model="authSshKeyPath" class="ghd-input" placeholder="~/.ssh/id_ed25519" />
+        </label>
+        <div class="ghd-modal-actions">
+          <button class="ghd-secondary-btn" type="button" @click="authUsername = ''; authToken = ''; authSshKeyPath = ''; authDialogOpen = false">清除凭证</button>
+          <button class="ghd-primary-btn" type="button" @click="authDialogOpen = false">保存并关闭</button>
         </div>
       </div>
     </div>
@@ -1367,5 +1721,96 @@ onUnmounted(() => {
   border-radius: 6px;
   border: 1px solid var(--mk-border);
   background-color: var(--mk-bg-surface);
+}
+.ghd-popover-section-title {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mk-text-muted);
+}
+.ghd-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ghd-branch-row {
+  align-items: center;
+  gap: 8px;
+}
+.ghd-branch-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ghd-mini-danger {
+  border: none;
+  background: transparent;
+  color: var(--mk-text-muted);
+  cursor: pointer;
+  font-size: 11px;
+}
+.ghd-mini-danger:hover {
+  color: var(--mk-danger);
+}
+.ghd-empty-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.ghd-secondary-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--mk-border-strong);
+  border-radius: 6px;
+  background-color: var(--mk-bg-elevated);
+  color: var(--mk-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ghd-secondary-btn:hover {
+  background-color: var(--mk-bg-hover);
+}
+.ghd-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background-color: rgba(15, 23, 42, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ghd-modal-card {
+  width: 420px;
+  padding: 18px;
+  border-radius: 10px;
+  border: 1px solid var(--mk-border-strong);
+  background-color: var(--mk-bg-surface);
+  color: var(--mk-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ghd-modal-card h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.ghd-modal-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mk-text-muted);
+}
+.ghd-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.ghd-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
 }
 </style>

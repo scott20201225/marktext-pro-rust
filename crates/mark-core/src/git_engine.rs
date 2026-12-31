@@ -664,6 +664,143 @@ impl GitEngine {
             .push(&[&refspec], Some(&mut po))
             .map_err(|e| CoreError::Git(format!("push {remote_name}/{branch_name} failed: {e}")))
     }
+
+    pub fn clone_repo(
+        url: &str,
+        target_dir: impl AsRef<Path>,
+        creds: Option<&GitCredentials>,
+    ) -> CoreResult<PathBuf> {
+        let target = target_dir.as_ref();
+        let mut fo = FetchOptions::new();
+        fo.remote_callbacks(build_callbacks(creds));
+        let mut builder = git2::build::RepoBuilder::new();
+        builder.fetch_options(fo);
+        let repo = builder
+            .clone(url, target)
+            .map_err(|e| CoreError::Git(format!("clone failed: {e}")))?;
+        Ok(repo
+            .workdir()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| target.to_path_buf()))
+    }
+
+    pub fn pull(
+        repo_path: impl AsRef<Path>,
+        remote_name: &str,
+        branch_name: &str,
+        creds: Option<&GitCredentials>,
+    ) -> CoreResult<String> {
+        let repo = open_repo(repo_path)?;
+        let mut remote = repo
+            .find_remote(remote_name)
+            .map_err(|e| CoreError::Git(format!("find remote {remote_name} failed: {e}")))?;
+        let mut fo = FetchOptions::new();
+        fo.remote_callbacks(build_callbacks(creds));
+        remote
+            .fetch(&[branch_name], Some(&mut fo), None)
+            .map_err(|e| CoreError::Git(format!("fetch during pull failed: {e}")))?;
+
+        let fetch_head = repo
+            .find_reference("FETCH_HEAD")
+            .map_err(|e| CoreError::Git(format!("FIND FETCH_HEAD failed: {e}")))?;
+        let fetch_commit = repo
+            .reference_to_annotated_commit(&fetch_head)
+            .map_err(|e| CoreError::Git(format!("resolve FETCH_HEAD failed: {e}")))?;
+
+        let (analysis, _) = repo
+            .merge_analysis(&[&fetch_commit])
+            .map_err(|e| CoreError::Git(format!("merge analysis failed: {e}")))?;
+
+        if analysis.is_up_to_date() {
+            return Ok("Already up to date".to_string());
+        }
+        if analysis.is_fast_forward() {
+            let refname = format!("refs/heads/{branch_name}");
+            let mut reference = repo
+                .find_reference(&refname)
+                .map_err(|e| CoreError::Git(format!("find ref {refname} failed: {e}")))?;
+            reference
+                .set_target(fetch_commit.id(), "Fast-Forward pull")
+                .map_err(|e| CoreError::Git(format!("fast-forward ref failed: {e}")))?;
+            repo.set_head(&refname)
+                .map_err(|e| CoreError::Git(format!("set head failed: {e}")))?;
+            let mut co = git2::build::CheckoutBuilder::new();
+            co.safe();
+            repo.checkout_head(Some(&mut co))
+                .map_err(|e| CoreError::Git(format!("checkout head failed: {e}")))?;
+            return Ok("Fast-forward merged".to_string());
+        }
+        if analysis.is_normal() {
+            let head_commit = repo
+                .reference_to_annotated_commit(
+                    &repo
+                        .head()
+                        .map_err(|e| CoreError::Git(format!("read HEAD failed: {e}")))?,
+                )
+                .map_err(|e| CoreError::Git(format!("HEAD commit failed: {e}")))?;
+            repo.merge(&[&fetch_commit], None, None)
+                .map_err(|e| CoreError::Git(format!("merge failed: {e}")))?;
+            if repo
+                .index()
+                .map_err(|e| CoreError::Git(e.to_string()))?
+                .has_conflicts()
+            {
+                return Err(CoreError::Git(
+                    "Pull produced merge conflicts; please resolve them before committing".into(),
+                ));
+            }
+            let sig = resolve_signature(&repo, None, None)?;
+            let mut index = repo.index().map_err(|e| CoreError::Git(e.to_string()))?;
+            let tree_id = index.write_tree().map_err(|e| CoreError::Git(e.to_string()))?;
+            let tree = repo.find_tree(tree_id).map_err(|e| CoreError::Git(e.to_string()))?;
+            let local_parent = repo
+                .find_commit(head_commit.id())
+                .map_err(|e| CoreError::Git(e.to_string()))?;
+            let remote_parent = repo
+                .find_commit(fetch_commit.id())
+                .map_err(|e| CoreError::Git(e.to_string()))?;
+            repo.commit(
+                Some("HEAD"),
+                &sig,
+                &sig,
+                &format!("Merge {remote_name}/{branch_name}"),
+                &tree,
+                &[&local_parent, &remote_parent],
+            )
+            .map_err(|e| CoreError::Git(format!("merge commit failed: {e}")))?;
+            repo.cleanup_state()
+                .map_err(|e| CoreError::Git(format!("cleanup merge state failed: {e}")))?;
+            return Ok("Merged remote changes".to_string());
+        }
+        Err(CoreError::Git(
+            "Unable to pull: repository is in an unsupported merge state".into(),
+        ))
+    }
+
+    pub fn add_ignore_pattern(repo_path: impl AsRef<Path>, pattern: &str) -> CoreResult<()> {
+        let root = Self::discover_repo(repo_path)?;
+        let clean = pattern.trim();
+        if clean.is_empty() {
+            return Err(CoreError::InvalidInput("Empty gitignore pattern".into()));
+        }
+        let gi_path = root.join(".gitignore");
+        let existing = if gi_path.exists() {
+            fs::read_to_string(&gi_path)?
+        } else {
+            String::new()
+        };
+        if existing.lines().any(|l| l.trim() == clean) {
+            return Ok(());
+        }
+        let mut next = existing;
+        if !next.is_empty() && !next.ends_with('\n') {
+            next.push('\n');
+        }
+        next.push_str(clean);
+        next.push('\n');
+        fs::write(gi_path, next)?;
+        Ok(())
+    }
 }
 
 fn open_repo(path: impl AsRef<Path>) -> CoreResult<Repository> {
@@ -767,5 +904,10 @@ mod tests {
         let commits = GitEngine::log(&root, 10).unwrap();
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].summary, "feat: initial note");
+
+        GitEngine::add_ignore_pattern(&root, "*.log").unwrap();
+        GitEngine::add_ignore_pattern(&root, "*.log").unwrap();
+        let gi = fs::read_to_string(root.join(".gitignore")).unwrap();
+        assert_eq!(gi.lines().filter(|l| *l == "*.log").count(), 1);
     }
 }

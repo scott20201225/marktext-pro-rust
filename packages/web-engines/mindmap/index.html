@@ -2785,6 +2785,13 @@
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault()
           e.stopPropagation()
+          if (window.parent && window.parent !== window && !(window.electron && window.electron.ipcRenderer)) {
+            let fullData = currentMindMapData
+            if (window.__mindMap && typeof window.__mindMap.getData === 'function') {
+              fullData = window.__mindMap.getData(true)
+            }
+            window.parent.postMessage({ channel: 'mt::mindmap::save', payload: fullData }, '*')
+          }
           if (window.electron && window.electron.ipcRenderer) {
             let fullData = currentMindMapData
             if (window.__mindMap && typeof window.__mindMap.getData === 'function') {
@@ -2814,6 +2821,24 @@
           }
         }
       }, true)
+
+      window.addEventListener('message', (event) => {
+        const msg = event.data
+        if (!msg || typeof msg !== 'object') return
+        if (msg.channel === 'mt::mindmap::init' && msg.payload) {
+          initOrUpdate(msg.payload)
+        } else if (msg.channel === 'mt::mindmap::set-theme' && msg.payload) {
+          const isDarkBool = typeof msg.payload.isDark === 'boolean' ? msg.payload.isDark : false
+          applyHostUITheme(msg.payload.theme, isDarkBool, msg.payload.backgroundColor, msg.payload.colors)
+          applyMindMapTheme(msg.payload.mindMapTheme, msg.payload.backgroundColor, msg.payload.themeConfig)
+        } else if (msg.channel === 'mt::mindmap::request-save') {
+          let fullData = currentMindMapData
+          if (window.__mindMap && typeof window.__mindMap.getData === 'function') {
+            fullData = window.__mindMap.getData(true)
+          }
+          window.parent.postMessage({ channel: 'mt::mindmap::save', payload: fullData }, '*')
+        }
+      })
 
       if (window.electron && window.electron.ipcRenderer) {
         window.electron.ipcRenderer.invoke('mt::mindmap::ready').then((payload) => {

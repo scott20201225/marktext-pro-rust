@@ -12,7 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
@@ -22,33 +22,42 @@ import { showNotice } from '@/services/noticeService'
 const surfaceRef = ref<HTMLDivElement | null>(null)
 const frameRef = ref<HTMLIFrameElement | null>(null)
 const iframeSrc = ref('')
+const drawioInitialized = ref(false)
+let lastLoadedPath = ''
 
 const editorStore = useEditorStore()
 const preferencesStore = usePreferencesStore()
 const { currentFile } = storeToRefs(editorStore)
-const { theme } = storeToRefs(preferencesStore)
+const { theme, language } = storeToRefs(preferencesStore)
+
+function buildIframeUrl(base: string): string {
+  const dark = document.body.classList.contains('dark') ? '1' : '0'
+  const lang = encodeURIComponent((language.value || 'zh-CN').split('-')[0])
+  return `${base}/drawio/index.html?embed=1&proto=json&spin=1&dark=${dark}&lang=${lang}`
+}
 
 async function initEngine(): Promise<void> {
   try {
     const base = (await window.electron.ipcRenderer.invoke('mt::web-engines::base-url')) as string | null
     if (base) {
-      const dark = document.body.classList.contains('dark') ? '1' : '0'
-      iframeSrc.value = `${base}/drawio/index.html?embed=1&proto=json&spin=1&dark=${dark}`
+      drawioInitialized.value = false
+      iframeSrc.value = buildIframeUrl(base)
     }
   } catch {
     iframeSrc.value = ''
   }
 }
 
-async function onFrameLoad(): Promise<void> {
-  const path = currentFile.value?.pathname
-  if (!path || !frameRef.value?.contentWindow) return
+async function postActiveDiagram(): Promise<void> {
+  const path = currentFile.value?.isDrawing ? currentFile.value.pathname : ''
+  if (!path || !frameRef.value?.contentWindow || !drawioInitialized.value) return
   try {
     const xml = await coreDispatch<string>('fs.readText', { path })
+    lastLoadedPath = path
     frameRef.value.contentWindow.postMessage(
       JSON.stringify({
         action: 'load',
-        xml,
+        xml: xml || '<mxfile><diagram id="d1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>',
         autosave: 1
       }),
       '*'
@@ -58,10 +67,22 @@ async function onFrameLoad(): Promise<void> {
   }
 }
 
+function onFrameLoad(): void {
+  if (drawioInitialized.value) {
+    void postActiveDiagram()
+  }
+}
+
 const onDrawioMessage = (event: MessageEvent): void => {
-  if (typeof event.data !== 'string' || !currentFile.value?.isDrawing) return
+  if (typeof event.data !== 'string') return
   try {
     const msg = JSON.parse(event.data) as { event?: string; xml?: string }
+    if (msg.event === 'init') {
+      drawioInitialized.value = true
+      void postActiveDiagram()
+      return
+    }
+    if (!currentFile.value?.isDrawing) return
     if ((msg.event === 'save' || msg.event === 'autosave') && typeof msg.xml === 'string') {
       const target = currentFile.value.pathname
       if (target) {
@@ -76,13 +97,19 @@ const onDrawioMessage = (event: MessageEvent): void => {
 }
 
 watch(
-  () => [currentFile.value?.pathname, theme.value],
-  () => {
-    if (currentFile.value?.isDrawing) {
-      void onFrameLoad()
+  () => currentFile.value?.pathname,
+  (nextPath) => {
+    if (currentFile.value?.isDrawing && nextPath && nextPath !== lastLoadedPath) {
+      void postActiveDiagram()
     }
   }
 )
+
+watch(theme, () => {
+  if (iframeSrc.value) {
+    void initEngine()
+  }
+})
 
 onMounted(() => {
   window.addEventListener('message', onDrawioMessage)

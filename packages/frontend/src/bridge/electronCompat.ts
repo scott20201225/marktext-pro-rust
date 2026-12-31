@@ -1,7 +1,14 @@
 import pathe from 'pathe'
-import { coreDispatch, detectRuntime, openUtilityWindow } from '@/bridge/native'
+import {
+  captureScreenNative,
+  coreDispatch,
+  detectPlatformOs,
+  detectRuntime,
+  hideUtilityWindow,
+  openUtilityWindow
+} from '@/bridge/native'
 import { hideUnifiedTooltip, showNotice, showUnifiedTooltip } from '@/services/noticeService'
-import { useConfigStore } from '@/store/config'
+import { useConfigStore, type UnifiedAppConfig } from '@/store/config'
 import { useModalStore } from '@/store/modal'
 
 const STANDALONE_USER_DATA_PATH = '/tmp/marktextpro-app'
@@ -30,19 +37,71 @@ async function tauriInvoke<T = unknown>(cmd: string, args?: Record<string, unkno
   return invoke<T>(cmd, args)
 }
 
+const CODE_AND_TEXT_EXTENSIONS = new Set([
+  'txt',
+  'text',
+  'log',
+  'json',
+  'jsonc',
+  'yaml',
+  'yml',
+  'xml',
+  'toml',
+  'ini',
+  'conf',
+  'cfg',
+  'properties',
+  'env',
+  'sql',
+  'sh',
+  'bash',
+  'bat',
+  'ps1',
+  'html',
+  'htm',
+  'css',
+  'scss',
+  'less',
+  'py',
+  'js',
+  'mjs',
+  'cjs',
+  'ts',
+  'mts',
+  'cts'
+])
+
+function isAllowedCodeOrTextPath(filePath: string): boolean {
+  if (!filePath) return false
+  const lower = filePath.toLowerCase()
+  const base = lower.split(/[/\\]/).pop() || ''
+  if (
+    base === '.env' ||
+    base.startsWith('.env.') ||
+    base.endsWith('.env') ||
+    base === '.gitignore' ||
+    base === '.npmignore' ||
+    base === '.dockerignore' ||
+    base === '.editorconfig' ||
+    base === 'dockerfile' ||
+    base === 'makefile'
+  ) {
+    return true
+  }
+  const dot = base.lastIndexOf('.')
+  if (dot === -1) return false
+  return CODE_AND_TEXT_EXTENSIONS.has(base.slice(dot + 1))
+}
+
 function classifyTreeFlags(filePath: string) {
   const lower = filePath.toLowerCase()
   const isMarkdown = /\.(markdown|mdown|mkdn|md|mkd|mdwn|mdtxt|mdtext|mdx)$/i.test(lower)
-  const isDrawing = /\.(drawio|vsdx)$/i.test(lower)
-  const isMindMap = /\.(smm|xmind)$/i.test(lower)
+  const isDrawing = /\.drawio$/i.test(lower)
+  const isMindMap = /\.smm$/i.test(lower)
   const isPdf = /\.pdf$/i.test(lower)
   const isKdbx = /\.kdbx$/i.test(lower)
   const isKdbxe = /\.kdbxe$/i.test(lower)
-  const isCodeFile =
-    !isMarkdown &&
-    /\.(txt|text|log|json|jsonc|yaml|yml|xml|toml|ini|conf|cfg|sql|sh|bash|py|js|ts|rs|css|html|htm)$/i.test(
-      lower
-    )
+  const isCodeFile = !isMarkdown && isAllowedCodeOrTextPath(lower)
   return {
     isMarkdown,
     isDrawing,
@@ -54,12 +113,46 @@ function classifyTreeFlags(filePath: string) {
   }
 }
 
+function isWorkspaceTreeSupportedFile(flags: ReturnType<typeof classifyTreeFlags>): boolean {
+  return (
+    flags.isMarkdown ||
+    flags.isCodeFile ||
+    flags.isDrawing ||
+    flags.isMindMap ||
+    flags.isPdf ||
+    flags.isKdbx ||
+    flags.isKdbxe
+  )
+}
+
 interface CoreWorkspaceNode {
   name: string
   path: string
   isDir: boolean
   extension: string
   children?: CoreWorkspaceNode[]
+}
+
+interface RustClipboardEntry {
+  id: string
+  kind: string
+  text: string
+  createdAtMs: number
+  expiresAtMs?: number | null
+  pinned: boolean
+}
+
+function toFrontendClipboardItem(entry: RustClipboardEntry) {
+  return {
+    id: entry.id,
+    type: 'text' as const,
+    content: entry.text,
+    previewText: entry.text.slice(0, 140),
+    charCount: entry.text.length,
+    timestamp: entry.createdAtMs,
+    hash: entry.id,
+    pinned: entry.pinned
+  }
 }
 
 function flattenAndEmitTree(node: CoreWorkspaceNode): void {
@@ -79,6 +172,7 @@ function flattenAndEmitTree(node: CoreWorkspaceNode): void {
       flattenAndEmitTree(child)
     } else {
       const flags = classifyTreeFlags(child.path)
+      if (!isWorkspaceTreeSupportedFile(flags)) continue
       emitIpcToRenderer('mt::update-object-tree', {
         type: 'add',
         change: {
@@ -140,42 +234,30 @@ export async function openDocumentByPath(filePath?: string): Promise<void> {
   const filename = pathe.basename(target)
 
   if (flags.isDrawing) {
-    emitIpcToRenderer('mt::drawio::state', {
-      id: target,
-      pathname: target,
-      filename,
-      isSaved: true,
-      modified: false
+    emitIpcToRenderer('mt::drawio::opened', {
+      filePath: target,
+      title: filename
     })
     return
   }
   if (flags.isMindMap) {
-    emitIpcToRenderer('mt::mindmap::state', {
-      id: target,
-      pathname: target,
-      filename,
-      isSaved: true,
-      modified: false
+    emitIpcToRenderer('mt::mindmap::opened', {
+      filePath: target,
+      title: filename
     })
     return
   }
   if (flags.isPdf) {
-    emitIpcToRenderer('mt::pdf::state', {
-      id: target,
-      pathname: target,
-      filename,
-      isSaved: true,
-      modified: false
+    emitIpcToRenderer('mt::pdf::opened', {
+      filePath: target,
+      title: filename
     })
     return
   }
-  if (flags.isKdbx) {
-    emitIpcToRenderer('mt::kdbx::state', {
-      id: target,
-      pathname: target,
-      filename,
-      isSaved: true,
-      modified: false
+  if (flags.isKdbx || flags.isKdbxe) {
+    emitIpcToRenderer('mt::kdbx::opened', {
+      filePath: target,
+      title: filename
     })
     return
   }
@@ -244,6 +326,28 @@ async function saveDocumentToPath(
 
 const activeRipgrepCancels = new Map<string, () => void>()
 const ptyPollers = new Map<string, ReturnType<typeof setInterval>>()
+let clipboardPollerTimer: ReturnType<typeof setInterval> | null = null
+let lastPolledClipboardText = ''
+
+function startClipboardPollerIfMain(): void {
+  if (clipboardPollerTimer !== null) return
+  if (typeof window === 'undefined' || window.location.hash.includes('clipboard')) return
+  clipboardPollerTimer = setInterval(() => {
+    const cfg = useConfigStore().config
+    if (!cfg.clipboardHistoryEnabled) return
+    void coreDispatch<string>('clipboard.readOs')
+      .then((text) => {
+        if (text && text !== lastPolledClipboardText) {
+          lastPolledClipboardText = text
+          return coreDispatch('clipboard.record', {
+            text,
+            expireMinutes: cfg.clipboardAutoExpireEnabled ? cfg.clipboardAutoExpireMinutes : null
+          })
+        }
+      })
+      .catch(() => {})
+  }, 1500)
+}
 
 interface RustKdbxSnapshot {
   filePath: string
@@ -438,6 +542,7 @@ const createIpcRendererBridge = (): ElectronIpcRenderer => {
           break
         }
         case 'mt::window-initialized': {
+          startClipboardPollerIfMain()
           void useConfigStore()
             .load()
             .then((cfg) => {
@@ -453,11 +558,27 @@ const createIpcRendererBridge = (): ElectronIpcRenderer => {
           break
         }
         case 'mt::trigger-screen-capture': {
-          void openUtilityWindow('capture', '屏幕截图')
+          if (detectRuntime() === 'tauri' && detectPlatformOs() === 'macos') {
+            void captureScreenNative()
+              .then((captured) => {
+                if (captured) {
+                  showNotice({ type: 'success', message: '截图已复制到系统剪贴板' })
+                }
+              })
+              .catch((err) => {
+                showNotice({ type: 'error', message: `截图失败: ${String(err)}` })
+              })
+          } else {
+            void openUtilityWindow('capture', '屏幕截图')
+          }
           break
         }
         case 'mt::trigger-clipboard-history': {
           void openUtilityWindow('clipboard', '剪贴板历史')
+          break
+        }
+        case 'mt::clipboard-hide-modal': {
+          void hideUtilityWindow('clipboard')
           break
         }
         case 'mt::trigger-fast-note': {
@@ -552,6 +673,96 @@ const createIpcRendererBridge = (): ElectronIpcRenderer => {
           return coreDispatch<string>('clipboard.readOs')
         case 'mt::clipboard::guess-file-path':
           return null
+        case 'mt::clipboard-get-state': {
+          const cfg = await coreDispatch<UnifiedAppConfig>('config.get')
+          if (cfg.clipboardHistoryEnabled) {
+            try {
+              const osText = await coreDispatch<string>('clipboard.readOs')
+              if (osText && osText.trim()) {
+                await coreDispatch('clipboard.record', {
+                  text: osText,
+                  expireMinutes: cfg.clipboardAutoExpireEnabled ? cfg.clipboardAutoExpireMinutes : null
+                })
+              }
+            } catch {
+              // OS clipboard might hold an image or empty payload
+            }
+          }
+          const entries = cfg.clipboardHistoryEnabled
+            ? await coreDispatch<RustClipboardEntry[]>('clipboard.list')
+            : []
+          return {
+            enabled: cfg.clipboardHistoryEnabled,
+            history: entries.map(toFrontendClipboardItem),
+            config: {
+              enabled: cfg.clipboardHistoryEnabled,
+              autoClearEnabled: cfg.clipboardAutoClearEnabled,
+              autoExpireEnabled: cfg.clipboardAutoExpireEnabled,
+              autoExpireMinutes: cfg.clipboardAutoExpireMinutes
+            }
+          }
+        }
+        case 'mt::clipboard-get-history': {
+          const entries = await coreDispatch<RustClipboardEntry[]>('clipboard.list')
+          return entries.map(toFrontendClipboardItem)
+        }
+        case 'mt::clipboard-set-config': {
+          const patchInput = (args[0] ?? {}) as {
+            enabled?: boolean
+            autoClearEnabled?: boolean
+            autoExpireEnabled?: boolean
+            autoExpireMinutes?: number
+          }
+          const mapped: Record<string, unknown> = {}
+          if (typeof patchInput.enabled === 'boolean') {
+            mapped.clipboardHistoryEnabled = patchInput.enabled
+            if (!patchInput.enabled) {
+              await coreDispatch('clipboard.clear')
+            }
+          }
+          if (typeof patchInput.autoClearEnabled === 'boolean') {
+            mapped.clipboardAutoClearEnabled = patchInput.autoClearEnabled
+          }
+          if (typeof patchInput.autoExpireEnabled === 'boolean') {
+            mapped.clipboardAutoExpireEnabled = patchInput.autoExpireEnabled
+          }
+          if (typeof patchInput.autoExpireMinutes === 'number') {
+            mapped.clipboardAutoExpireMinutes = patchInput.autoExpireMinutes
+          }
+          const next = await coreDispatch<UnifiedAppConfig>('config.patch', mapped)
+          return {
+            enabled: next.clipboardHistoryEnabled,
+            autoClearEnabled: next.clipboardAutoClearEnabled,
+            autoExpireEnabled: next.clipboardAutoExpireEnabled,
+            autoExpireMinutes: next.clipboardAutoExpireMinutes
+          }
+        }
+        case 'mt::clipboard-copy-item': {
+          const item = (args[0] ?? {}) as { content?: string }
+          if (item.content !== undefined) {
+            await coreDispatch('clipboard.writeOs', { text: String(item.content) })
+          }
+          return true
+        }
+        case 'mt::clipboard-pin-item': {
+          const item = (args[0] ?? {}) as { id?: string }
+          if (item.id) {
+            await coreDispatch('clipboard.togglePin', { id: item.id })
+          }
+          const entries = await coreDispatch<RustClipboardEntry[]>('clipboard.list')
+          const mapped = entries.map(toFrontendClipboardItem)
+          emitIpcToRenderer('mt::clipboard-history-updated', mapped)
+          return true
+        }
+        case 'mt::clipboard-delete-item': {
+          const id = String(args[0] ?? '')
+          await coreDispatch('clipboard.delete', { id })
+          return true
+        }
+        case 'mt::clipboard-clear-history': {
+          await coreDispatch('clipboard.clear')
+          return true
+        }
 
         // Window state
         case 'mt::win::is-fullscreen':
@@ -821,6 +1032,8 @@ function createRealFileUtils(): FileUtilsAPI {
     },
     hasMarkdownExtension: (filename: string) =>
       /\.(markdown|mdown|mkdn|md|mkd|mdwn|mdtxt|mdtext|mdx|text|txt)$/i.test(filename),
+    isCodeOrTextFilePath: (p?: string) => isAllowedCodeOrTextPath(p || ''),
+    isCodeOrTextFileName: (name?: string) => isAllowedCodeOrTextPath(name || ''),
     isSamePathSync: (a: string, b: string) => pathe.normalize(a) === pathe.normalize(b),
     isImageFile: async (p: string) => /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i.test(p),
     MARKDOWN_INCLUSIONS: ['*.md', '*.markdown', '*.txt']

@@ -8,7 +8,7 @@ use mark_core::CoreBridge;
 use serde::Deserialize;
 use serde_json::Value;
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -266,6 +266,26 @@ fn sync_window_appearance(
 }
 
 #[tauri::command]
+async fn capture_screen_native() -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let status = tokio::task::spawn_blocking(|| {
+            Command::new("/usr/sbin/screencapture")
+                .args(["-i", "-c", "-x"])
+                .status()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("screencapture failed: {e}"))?;
+        return Ok(status.success());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 fn open_utility_window(
     app: AppHandle,
     kind: String,
@@ -279,16 +299,38 @@ fn open_utility_window(
     if let Some(win) = app.get_webview_window(label) {
         let _ = win.show();
         let _ = win.set_focus();
+        if label == "clipboard" {
+            let _ = win.emit("mark://clipboard-show", true);
+        }
         return Ok(());
     }
 
     let route = format!("/index.html?type={label}#/{label}");
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::App(route.into()))
+    let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(route.into()))
         .title(title.unwrap_or_else(|| format!("MarkText Pro - {label}")))
-        .inner_size(900.0, 620.0)
-        .transparent(false)
-        .build()
-        .map_err(|e| e.to_string())?;
+        .transparent(false);
+
+    if label == "clipboard" {
+        builder = builder
+            .decorations(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .inner_size(760.0, 544.0)
+            .center();
+    } else {
+        builder = builder.inner_size(900.0, 620.0);
+    }
+
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_utility_window(app: AppHandle, kind: String) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(&kind) {
+        win.hide().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -338,7 +380,9 @@ pub fn run() {
             core_dispatch,
             sync_menu_accelerators,
             sync_window_appearance,
+            capture_screen_native,
             open_utility_window,
+            hide_utility_window,
             pick_open_file,
             pick_open_folder,
             pick_save_file,

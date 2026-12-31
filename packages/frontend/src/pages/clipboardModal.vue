@@ -1,7 +1,7 @@
 <template>
   <div :class="['clipboard-modal-container', isDarkTheme ? 'theme-dark' : 'theme-light', { 'is-opaque': !isFrosted }]">
-    <!-- Header Search Bar -->
-    <div class="search-header">
+    <!-- Header Search Bar (frameless window drag region on non-interactive space) -->
+    <div class="search-header" data-tauri-drag-region>
       <div class="search-icon">
         <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none">
           <circle cx="11" cy="11" r="8"></circle>
@@ -1106,6 +1106,18 @@ onMounted(() => {
 
   window.addEventListener('keydown', handleGlobalKeydown)
   window.addEventListener('mousedown', handleExpireOutsideClick)
+
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    void import('@tauri-apps/api/event').then(({ listen }) =>
+      listen('mark://clipboard-show', () => {
+        void loadHistory()
+        nextTick(() => {
+          searchInputRef.value?.focus()
+          searchInputRef.value?.select()
+        })
+      })
+    )
+  }
 })
 
 onUnmounted(() => {

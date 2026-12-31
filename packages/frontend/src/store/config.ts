@@ -88,6 +88,7 @@ export interface UnifiedAppConfig {
   gitDrawerHeight: number
   gitAuthorName: string
   gitAuthorEmail: string
+  recentGitRepos: string[]
   kdbxAutoLockMinutes: number
   terminalFontSize: number
   terminalFontFamily: string
@@ -210,6 +211,7 @@ export function createDefaultConfig(): UnifiedAppConfig {
     gitDrawerHeight: 340,
     gitAuthorName: '',
     gitAuthorEmail: '',
+    recentGitRepos: [],
     kdbxAutoLockMinutes: 5,
     terminalFontSize: 14,
     terminalFontFamily: 'JetBrains Mono, Menlo, monospace',

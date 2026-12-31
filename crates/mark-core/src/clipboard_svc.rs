@@ -71,6 +71,20 @@ impl ClipboardService {
         self.entries.clone()
     }
 
+    pub fn toggle_pin(&mut self, id: &str) -> Option<ClipboardEntry> {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
+            entry.pinned = !entry.pinned;
+            return Some(entry.clone());
+        }
+        None
+    }
+
+    pub fn delete_entry(&mut self, id: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.id != id);
+        self.entries.len() < before
+    }
+
     pub fn clear_all(&mut self) {
         self.entries.clear();
     }
@@ -116,5 +130,17 @@ mod tests {
         let active = svc.list();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].id, "2");
+    }
+
+    #[test]
+    fn toggle_pin_and_delete_clipboard_entry() {
+        let mut svc = ClipboardService::default();
+        let entry = svc.record_text("hello", None);
+        assert!(!entry.pinned);
+
+        let toggled = svc.toggle_pin(&entry.id).unwrap();
+        assert!(toggled.pinned);
+        assert!(svc.delete_entry(&entry.id));
+        assert!(svc.list().is_empty());
     }
 }
