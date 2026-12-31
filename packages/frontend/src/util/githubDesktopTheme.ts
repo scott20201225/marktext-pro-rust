@@ -31,11 +31,10 @@ export const GITHUB_DESKTOP_THEME_VARIABLES = [
 
 export const buildGitHubDesktopThemePayload = ({
   theme,
-  frostedGlass,
   embeddedDrawer
 }: {
   theme: string
-  frostedGlass: boolean
+  frostedGlass?: boolean
   embeddedDrawer: boolean
 }): GitHubDesktopThemePayload => {
   const style = window.getComputedStyle(document.documentElement)
@@ -50,7 +49,7 @@ export const buildGitHubDesktopThemePayload = ({
   return {
     theme,
     isDark: document.body.classList.contains('dark'),
-    frostedGlass,
+    frostedGlass: false,
     embeddedDrawer,
     colors
   }

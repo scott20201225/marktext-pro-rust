@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { UNIFIED_THEMES } from 'common/theme'
 import { useConfigStore, type UnifiedAppConfig } from '@/store/config'
 import {
   KEYBINDING_CATALOG,
@@ -143,17 +144,53 @@ async function resetKeys(): Promise<void> {
         <div v-if="activeTab === 'general'" class="mk-section-grid">
           <div class="mk-setting-row">
             <div>
-              <div class="mk-row-title">界面主题（全域实心不透明皮肤）</div>
-              <div class="mk-row-desc">编辑器、侧边栏、弹窗、Git 抽屉/全屏完全共用同一套颜色 Token</div>
+              <div class="mk-row-title">全应用共用主题（全域实心不透明皮肤）</div>
+              <div class="mk-row-desc">编辑器、侧边栏、弹窗、Git 抽屉/全屏完全共用同一份主题配置</div>
             </div>
             <select
               class="mk-input"
               :value="cfg.theme"
               @change="updateField('theme', ($event.target as HTMLSelectElement).value)"
             >
-              <option value="light">浅色 Solid Light</option>
-              <option value="dark">深色 Solid Dark</option>
+              <option v-for="item in UNIFIED_THEMES" :key="item.name" :value="item.name">
+                {{ item.isDark ? '🌙' : '☀️' }} {{ item.label }}
+              </option>
             </select>
+          </div>
+
+          <div v-if="cfg.followSystemTheme" class="mk-setting-row">
+            <div>
+              <div class="mk-row-title">浅色/深色自动切换对应主题</div>
+              <div class="mk-row-desc">跟随系统外观时自动选用的共用主题 ID</div>
+            </div>
+            <div style="display: flex; gap: 8px">
+              <select
+                class="mk-input"
+                :value="cfg.lightModeTheme"
+                @change="updateField('lightModeTheme', ($event.target as HTMLSelectElement).value)"
+              >
+                <option
+                  v-for="item in UNIFIED_THEMES.filter((t) => !t.isDark)"
+                  :key="item.name"
+                  :value="item.name"
+                >
+                  ☀️ {{ item.label }}
+                </option>
+              </select>
+              <select
+                class="mk-input"
+                :value="cfg.darkModeTheme"
+                @change="updateField('darkModeTheme', ($event.target as HTMLSelectElement).value)"
+              >
+                <option
+                  v-for="item in UNIFIED_THEMES.filter((t) => t.isDark)"
+                  :key="item.name"
+                  :value="item.name"
+                >
+                  🌙 {{ item.label }}
+                </option>
+              </select>
+            </div>
           </div>
 
           <div class="mk-setting-row">

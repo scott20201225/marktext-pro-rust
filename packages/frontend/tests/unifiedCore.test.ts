@@ -16,6 +16,13 @@ import {
   findKeybindingConflicts,
   normalizeAccelerator
 } from '@/services/keybindingService'
+import {
+  UNIFIED_THEMES,
+  getThemeDescriptor,
+  isDarkThemeId,
+  resolveEffectiveThemeId
+} from 'common/theme'
+import { themes as prefThemeOptions } from '@/prefComponents/theme/config'
 
 describe('Unified Configuration, Keybinding, Notice & Modal Core', () => {
   beforeEach(() => {
@@ -92,5 +99,22 @@ describe('Unified Configuration, Keybinding, Notice & Modal Core', () => {
     expect(modal.topModal?.id).toBe(id1)
     expect(modal.closeTopModal()).toBe(true)
     expect(modal.topModal).toBeNull()
+  })
+
+  it('shares a single canonical 33-theme registry across core, settings, and editor', () => {
+    expect(UNIFIED_THEMES.length).toBeGreaterThanOrEqual(33)
+    expect(prefThemeOptions.length).toBe(UNIFIED_THEMES.length)
+    expect(isDarkThemeId('dracula')).toBe(true)
+    expect(isDarkThemeId('catppuccin-latte')).toBe(false)
+    expect(getThemeDescriptor('tokyo-night').background).toBe('#1a1b26')
+
+    const resolvedDark = resolveEffectiveThemeId({
+      theme: 'light',
+      followSystemTheme: true,
+      lightModeTheme: 'ayu-light',
+      darkModeTheme: 'dracula',
+      systemPrefersDark: true
+    })
+    expect(resolvedDark).toBe('dracula')
   })
 })

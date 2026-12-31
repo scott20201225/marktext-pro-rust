@@ -1,44 +1,16 @@
+import { UNIFIED_THEMES, type UnifiedThemeDescriptor } from 'common/theme'
+
 export interface ThemeDescriptor {
   name: string
+  label: string
+  isDark: boolean
 }
 
-export const themes: ReadonlyArray<ThemeDescriptor> = [
-  // Light Themes (alphabetical)
-  { name: 'ayu-light' },
-  { name: 'light' },
-  { name: 'catppuccin-latte' },
-  { name: 'everforest-light' },
-  { name: 'graphite' },
-  { name: 'gruvbox-light' },
-  { name: 'rose-pine-dawn' },
-  { name: 'solarized-light' },
-  { name: 'tokyo-night-light' },
-  { name: 'ulysses' },
-  // Dark Themes (alphabetical)
-  { name: 'ayu-dark' },
-  { name: 'ayu-mirage' },
-  { name: 'dark' },
-  { name: 'catppuccin-mocha' },
-  { name: 'cyberdream' },
-  { name: 'dracula' },
-  { name: 'everforest-dark' },
-  { name: 'gruvbox-dark' },
-  { name: 'horizon-dark' },
-  { name: 'kanagawa' },
-  { name: 'material-dark' },
-  { name: 'monokai-pro' },
-  { name: 'nightfox' },
-  { name: 'nord' },
-  { name: 'one-dark' },
-  { name: 'oxocarbon-dark' },
-  { name: 'palenight' },
-  { name: 'rose-pine' },
-  { name: 'rose-pine-moon' },
-  { name: 'solarized-dark' },
-  { name: 'synthwave-84' },
-  { name: 'tokyo-night' },
-  { name: 'tokyo-night-storm' }
-]
-
-// getAutoSwitchThemeOptions removed - no longer needed
-// We now use a boolean toggle for followSystemTheme instead of a dropdown
+// Derived directly from the single shared UNIFIED_THEMES registry in common/theme.ts
+export const themes: ReadonlyArray<ThemeDescriptor> = UNIFIED_THEMES.map(
+  (t: UnifiedThemeDescriptor): ThemeDescriptor => ({
+    name: t.name,
+    label: t.label,
+    isDark: t.isDark
+  })
+)

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { coreDispatch, syncMenuAccelerators } from '@/bridge/native'
+import { getThemeDescriptor, resolveEffectiveThemeId } from 'common/theme'
 
 export interface UnifiedAppConfig {
   // 1. General, Appearance & Unified Design Tokens
@@ -226,23 +227,37 @@ export function applyDesignTokensToDocument(cfg: UnifiedAppConfig): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
 
-  let effectiveTheme: 'light' | 'dark' = cfg.theme === 'dark' ? 'dark' : 'light'
-  if (cfg.followSystemTheme && typeof window !== 'undefined' && window.matchMedia) {
-    effectiveTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  }
+  const systemPrefersDark =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+  const effectiveThemeId = resolveEffectiveThemeId({
+    theme: cfg.theme,
+    followSystemTheme: cfg.followSystemTheme,
+    lightModeTheme: cfg.lightModeTheme,
+    darkModeTheme: cfg.darkModeTheme,
+    systemPrefersDark
+  })
+  const descriptor = getThemeDescriptor(effectiveThemeId)
+  const modeClass: 'light' | 'dark' = descriptor.isDark ? 'dark' : 'light'
 
-  root.setAttribute('data-theme', effectiveTheme)
-  document.body?.classList.toggle('dark', effectiveTheme === 'dark')
+  root.setAttribute('data-theme', modeClass)
+  root.setAttribute('data-theme-id', descriptor.name)
+  document.body?.classList.toggle('dark', descriptor.isDark)
   root.setAttribute('data-density', cfg.uiDensity === 'compact' ? 'compact' : 'default')
+  void import('@/util/theme').then((m) => m.addThemeStyle(descriptor.name)).catch(() => {})
+
+  // Sync shared surface/canvas/elevated/border tokens from the active shared theme descriptor
+  root.style.setProperty('--mk-bg-canvas', descriptor.background)
+  root.style.setProperty('--mk-bg-surface', descriptor.surface)
+  root.style.setProperty('--mk-bg-elevated', descriptor.elevated)
+  root.style.setProperty('--mk-border', descriptor.border)
 
   const radius = Math.max(0, Math.min(18, Number(cfg.uiBorderRadius) || 8))
   root.style.setProperty('--mk-radius', `${radius}px`)
   root.style.setProperty('--mk-radius-sm', `${Math.max(2, radius - 2)}px`)
   root.style.setProperty('--mk-radius-lg', `${radius + 4}px`)
 
-  if (cfg.uiAccentColor) {
-    root.style.setProperty('--mk-accent', cfg.uiAccentColor)
-  }
+  root.style.setProperty('--mk-accent', cfg.uiAccentColor || descriptor.accent)
   if (cfg.uiFontFamily) {
     root.style.setProperty('--mk-ui-font', cfg.uiFontFamily)
   }
