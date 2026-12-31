@@ -1,6 +1,10 @@
+use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use git2::{
     BranchType, Cred, DiffOptions, FetchOptions, IndexAddOption, PushOptions, RemoteCallbacks,
     Repository, ResetType, Signature, StatusOptions, StatusShow,
@@ -90,6 +94,14 @@ pub struct GitRepoSummary {
     pub ahead: usize,
     pub behind: usize,
     pub has_conflicts: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRawExecResult {
+    pub exit_code: i32,
+    pub stdout_base64: String,
+    pub stderr_base64: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -800,6 +812,67 @@ impl GitEngine {
         next.push('\n');
         fs::write(gi_path, next)?;
         Ok(())
+    }
+
+    pub fn exec_raw(
+        args: &[String],
+        cwd: &str,
+        env_overrides: Option<&BTreeMap<String, String>>,
+        stdin_base64: Option<&str>,
+        github_token: Option<&str>,
+    ) -> CoreResult<GitRawExecResult> {
+        let mut cmd = Command::new("git");
+        if let Some(tok) = github_token.filter(|s| !s.trim().is_empty()) {
+            let basic = BASE64.encode(format!("x-access-token:{tok}"));
+            cmd.arg("-c")
+                .arg(format!("http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}"));
+        }
+        cmd.args(args);
+        if !cwd.trim().is_empty() && Path::new(cwd).exists() {
+            cmd.current_dir(cwd);
+        }
+        cmd.env("GIT_TERMINAL_PROMPT", "0");
+        cmd.env("GCM_INTERACTIVE", "never");
+        if let Some(envs) = env_overrides {
+            for (k, v) in envs {
+                if k.starts_with("GIT_ASKPASS") || k.starts_with("DESKTOP_TRAMPOLINE") {
+                    continue;
+                }
+                if k == "GIT_CONFIG_PARAMETERS" && v.contains("credential.helper=desktop") {
+                    continue;
+                }
+                cmd.env(k, v);
+            }
+        }
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        if stdin_base64.is_some() {
+            cmd.stdin(Stdio::piped());
+        } else {
+            cmd.stdin(Stdio::null());
+        }
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| CoreError::Git(format!("Failed to spawn git binary: {e}")))?;
+
+        if let Some(b64) = stdin_base64 {
+            let bytes = BASE64
+                .decode(b64)
+                .map_err(|e| CoreError::InvalidInput(format!("Invalid stdinBase64: {e}")))?;
+            if let Some(mut stdin_pipe) = child.stdin.take() {
+                stdin_pipe.write_all(&bytes)?;
+            }
+        }
+
+        let out = child
+            .wait_with_output()
+            .map_err(|e| CoreError::Git(format!("git process wait failed: {e}")))?;
+
+        Ok(GitRawExecResult {
+            exit_code: out.status.code().unwrap_or(1),
+            stdout_base64: BASE64.encode(&out.stdout),
+            stderr_base64: BASE64.encode(&out.stderr),
+        })
     }
 }
 

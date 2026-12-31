@@ -437,13 +437,34 @@ fn persist_and_emit_github_account(app: &AppHandle, account: &GitHubOAuthUserPay
 }
 
 fn handle_oauth_callback_async(app: AppHandle, url_or_code: String) {
+    let mut parsed_state: Option<String> = None;
+    if let Ok(parsed) = tauri::Url::parse(url_or_code.trim()) {
+        for (k, v) in parsed.query_pairs() {
+            if k == "state" && !v.is_empty() {
+                parsed_state = Some(v.into_owned());
+            }
+        }
+    }
     let Some(code) = extract_oauth_code(&url_or_code) else {
         return;
     };
+    let code_for_event = code.clone();
     tauri::async_runtime::spawn(async move {
         let res = tokio::task::spawn_blocking(move || exchange_github_code_blocking(&code)).await;
         match res {
-            Ok(Ok(account)) => persist_and_emit_github_account(&app, &account),
+            Ok(Ok(account)) => {
+                persist_and_emit_github_account(&app, &account);
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let _ = main_win.emit(
+                        "mark://github-oauth-raw-callback",
+                        json!({
+                            "code": code_for_event,
+                            "state": parsed_state,
+                            "accessToken": account.access_token
+                        }),
+                    );
+                }
+            }
             Ok(Err(err)) => {
                 let _ = app.emit("mark://github-oauth-error", err);
             }
@@ -483,15 +504,19 @@ async fn complete_github_oauth_code(
 }
 
 #[tauri::command]
-fn open_github_oauth_window(app: AppHandle) -> Result<(), String> {
+fn open_github_oauth_window(app: AppHandle, auth_url: Option<String>) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("github-oauth") {
         let _ = existing.show();
         let _ = existing.set_focus();
         return Ok(());
     }
 
-    let auth_url = get_github_oauth_url();
-    let parsed_url: tauri::Url = auth_url.parse().map_err(|e| format!("Invalid OAuth URL: {e}"))?;
+    let final_url = auth_url
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(get_github_oauth_url);
+    let parsed_url: tauri::Url = final_url
+        .parse()
+        .map_err(|e| format!("Invalid OAuth URL: {e}"))?;
     let app_handle = app.clone();
 
     WebviewWindowBuilder::new(&app, "github-oauth", WebviewUrl::External(parsed_url))

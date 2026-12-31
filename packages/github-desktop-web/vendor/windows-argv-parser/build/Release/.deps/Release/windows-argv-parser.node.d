@@ -1,0 +1,1 @@
+cmd_Release/windows-argv-parser.node := c++ -bundle -undefined dynamic_lookup -Wl,-search_paths_first -mmacosx-version-min=10.7 -arch arm64 -L./Release -stdlib=libc++  -o Release/windows-argv-parser.node Release/obj.target/windows-argv-parser/main.o 

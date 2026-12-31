@@ -2235,6 +2235,8 @@
         }
         if (window.electron && window.electron.ipcRenderer) {
           window.electron.ipcRenderer.send('mt::mindmap::state', { modified: true, isSaved: false })
+        } else if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ channel: 'mt::mindmap::state', payload: { modified: true, isSaved: false } }, '*')
         }
       }, 100)
     }
@@ -2828,9 +2830,30 @@
         if (msg.channel === 'mt::mindmap::init' && msg.payload) {
           initOrUpdate(msg.payload)
         } else if (msg.channel === 'mt::mindmap::set-theme' && msg.payload) {
-          const isDarkBool = typeof msg.payload.isDark === 'boolean' ? msg.payload.isDark : false
-          applyHostUITheme(msg.payload.theme, isDarkBool, msg.payload.backgroundColor, msg.payload.colors)
-          applyMindMapTheme(msg.payload.mindMapTheme, msg.payload.backgroundColor, msg.payload.themeConfig)
+          const payload = msg.payload
+          const isDarkBool = typeof payload.isDark === 'boolean' ? payload.isDark : false
+          const darkChanged = lastIsDark !== null && lastIsDark !== isDarkBool
+          lastIsDark = isDarkBool
+          if (payload.language) switchMindMapLanguage(payload.language)
+          if (payload.theme) currentThemeName = payload.theme
+          if (payload.colors) currentThemeColors = payload.colors
+          applyHostUITheme(payload.theme, isDarkBool, payload.backgroundColor, payload.colors)
+          if (payload.backgroundColor) {
+            currentBackgroundColor = payload.backgroundColor
+            window.__currentBackgroundColor = payload.backgroundColor
+            if (typeof window.__updateThemeImages === 'function') window.__updateThemeImages()
+          }
+          if (isDarkBool !== currentLocalConfig.isDark) {
+            currentLocalConfig.isDark = isDarkBool
+            applyLocalConfig({ isDark: isDarkBool })
+            if (window.$bus) window.$bus.$emit('setLocalConfig', { isDark: isDarkBool })
+          }
+          if (darkChanged) isCustomTheme = false
+          if (!isCustomTheme) {
+            currentMindMapTheme = payload.mindMapTheme || ''
+            currentThemeConfig = payload.themeConfig || null
+          }
+          applyMindMapTheme(currentMindMapTheme, currentBackgroundColor, currentThemeConfig)
         } else if (msg.channel === 'mt::mindmap::request-save') {
           let fullData = currentMindMapData
           if (window.__mindMap && typeof window.__mindMap.getData === 'function') {
@@ -2844,6 +2867,8 @@
         window.electron.ipcRenderer.invoke('mt::mindmap::ready').then((payload) => {
           if (payload) initOrUpdate(payload)
         }).catch(() => {})
+      } else if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ channel: 'mt::mindmap::ready' }, '*')
       } else {
         // Standalone fallback
         if (!hasInitedApp && typeof window.initApp === 'function') {

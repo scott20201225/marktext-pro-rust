@@ -1,8 +1,6 @@
 <template>
-  <git-panel
+  <git-desktop
     v-if="workbench === 'git'"
-    :workspace-path="projectTree?.pathname"
-    @close="workbench = 'editor'"
   />
   <div
     v-else
@@ -120,11 +118,10 @@
           </div>
         </div>
 
-        <git-panel
+        <git-desktop
           v-if="showGitDrawer"
           embedded-drawer
-          :workspace-path="projectTree?.pathname"
-          @close="layoutStore.TOGGLE_GIT_DRAWER(false)"
+          :style="{ height: `${gitDrawerHeight}px` }"
         />
 
         <status-bar
@@ -175,7 +172,7 @@ import MarkShareIncomingModal from '@/components/markShare/MarkShareIncomingModa
 import MarkShareTransferToast from '@/components/markShare/MarkShareTransferToast.vue'
 import SwitchGitWorkspaceModal from '@/components/workspaceMigration/switchGitWorkspaceModal.vue'
 import WorkspaceMigrationModal from '@/components/workspaceMigration/workspaceMigrationModal.vue'
-import GitPanel from '@/components/gitPanel/GitPanel.vue'
+import GitDesktop from '@/components/gitDesktop/index.vue'
 import TerminalView from '@/components/terminal/index.vue'
 import Drawio from '@/components/drawio/index.vue'
 import MindMap from '@/components/mindmap/index.vue'

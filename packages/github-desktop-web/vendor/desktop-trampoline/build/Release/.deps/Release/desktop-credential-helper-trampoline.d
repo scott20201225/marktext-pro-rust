@@ -1,0 +1,1 @@
+cmd_Release/desktop-credential-helper-trampoline := c++ -Wl,-search_paths_first -mmacosx-version-min=13.5 -arch arm64 -L./Release  -o "Release/desktop-credential-helper-trampoline" ./Release/obj.target/desktop-credential-helper-trampoline/src/desktop-trampoline.o ./Release/obj.target/desktop-credential-helper-trampoline/src/socket.o 

@@ -50,6 +50,10 @@ async function updateField<K extends keyof UnifiedAppConfig>(
   key: K,
   value: UnifiedAppConfig[K]
 ): Promise<void> {
+  if (key === 'theme') {
+    await configStore.patch({ theme: value as string, followSystemTheme: false })
+    return
+  }
   await configStore.patch({ [key]: value } as Partial<UnifiedAppConfig>)
 }
 

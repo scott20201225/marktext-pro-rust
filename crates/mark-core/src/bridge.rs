@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -408,6 +409,55 @@ impl CoreBridge {
                 let pattern = req_str(&params, "pattern")?;
                 GitEngine::add_ignore_pattern(repo, pattern)?;
                 Ok(json!({ "ok": true }))
+            }
+            "git.execRaw" => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct P {
+                    args: Vec<String>,
+                    #[serde(default)]
+                    cwd: String,
+                    env: Option<BTreeMap<String, String>>,
+                    stdin_base64: Option<String>,
+                }
+                let p: P = serde_json::from_value(params)?;
+                let token = {
+                    let guard = self.state.config.lock().map_err(lock_err)?;
+                    let tok = guard.get().github_access_token.clone();
+                    if tok.trim().is_empty() {
+                        None
+                    } else {
+                        Some(tok)
+                    }
+                };
+                let res = GitEngine::exec_raw(
+                    &p.args,
+                    &p.cwd,
+                    p.env.as_ref(),
+                    p.stdin_base64.as_deref(),
+                    token.as_deref(),
+                )?;
+                Ok(serde_json::to_value(res)?)
+            }
+            "os.paths" => {
+                let home = directories::UserDirs::new()
+                    .map(|u| u.home_dir().to_path_buf())
+                    .unwrap_or_else(|| PathBuf::from("/"));
+                let docs = directories::UserDirs::new()
+                    .and_then(|u| u.document_dir().map(Path::to_path_buf))
+                    .unwrap_or_else(|| home.join("Documents"));
+                let user_data = default_config_dir();
+                let temp = std::env::temp_dir();
+                Ok(json!({
+                    "home": home.to_string_lossy(),
+                    "documents": docs.to_string_lossy(),
+                    "userData": user_data.to_string_lossy(),
+                    "appData": user_data.to_string_lossy(),
+                    "temp": temp.to_string_lossy(),
+                    "logs": user_data.join("logs").to_string_lossy(),
+                    "platform": std::env::consts::OS,
+                    "arch": std::env::consts::ARCH,
+                }))
             }
 
             // KDBX Vault

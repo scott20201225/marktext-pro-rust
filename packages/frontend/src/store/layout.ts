@@ -39,6 +39,8 @@ const createBufferedLayoutState = (state: unknown): BufferedLayout | null => {
   }
 }
 
+const getDefaultGitDrawerHeight = (): number => 340
+
 const normalizeGitDrawerHeight = (h: unknown): number => {
   if (h === null || h === undefined || h === '') {
     return getDefaultGitDrawerHeight()

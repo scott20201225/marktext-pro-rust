@@ -1,0 +1,1 @@
+cmd_Release/desktop-askpass-trampoline := c++ -Wl,-search_paths_first -mmacosx-version-min=13.5 -arch arm64 -L./Release  -o "Release/desktop-askpass-trampoline" ./Release/obj.target/desktop-askpass-trampoline/src/desktop-trampoline.o ./Release/obj.target/desktop-askpass-trampoline/src/socket.o 

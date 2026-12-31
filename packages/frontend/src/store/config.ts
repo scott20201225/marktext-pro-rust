@@ -94,6 +94,7 @@ export interface UnifiedAppConfig {
   githubAccountEmail: string
   githubAccountAvatar: string
   githubAccessToken: string
+  githubTokens: Record<string, string>
   kdbxAutoLockMinutes: number
   terminalFontSize: number
   terminalFontFamily: string
@@ -222,6 +223,7 @@ export function createDefaultConfig(): UnifiedAppConfig {
     githubAccountEmail: '',
     githubAccountAvatar: '',
     githubAccessToken: '',
+    githubTokens: {},
     kdbxAutoLockMinutes: 5,
     terminalFontSize: 14,
     terminalFontFamily: 'JetBrains Mono, Menlo, monospace',
@@ -255,6 +257,7 @@ export function applyDesignTokensToDocument(cfg: UnifiedAppConfig): void {
   root.setAttribute('data-theme', modeClass)
   root.setAttribute('data-theme-id', descriptor.name)
   document.body?.classList.toggle('dark', descriptor.isDark)
+  document.body?.classList.add('frosted-opaque')
   root.setAttribute('data-density', cfg.uiDensity === 'compact' ? 'compact' : 'default')
   void import('@/util/theme').then((m) => m.addThemeStyle(descriptor.name)).catch(() => {})
 
@@ -266,6 +269,17 @@ export function applyDesignTokensToDocument(cfg: UnifiedAppConfig): void {
   root.style.setProperty('--editor-surround-bg', descriptor.surface)
   root.style.setProperty('--sideBarBgColor', descriptor.surface)
   root.style.setProperty('--editorBgColor', descriptor.background)
+
+  // Keep legacy preferencesStore synchronized with resolved effective theme & config
+  void import('@/store/preferences')
+    .then(({ usePreferencesStore }) => {
+      usePreferencesStore().SET_USER_PREFERENCE({
+        ...cfg,
+        theme: descriptor.name,
+        frostedGlass: false
+      })
+    })
+    .catch(() => {})
 
   if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
     void import('@tauri-apps/api/core')
@@ -292,9 +306,20 @@ export function applyDesignTokensToDocument(cfg: UnifiedAppConfig): void {
   }
 }
 
+let systemThemeMediaHooked = false
+
 export const useConfigStore = defineStore('unifiedConfig', () => {
   const config = ref<UnifiedAppConfig>(createDefaultConfig())
   const loaded = ref(false)
+
+  if (!systemThemeMediaHooked && typeof window !== 'undefined' && window.matchMedia) {
+    systemThemeMediaHooked = true
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (config.value.followSystemTheme) {
+        applyDesignTokensToDocument(config.value)
+      }
+    })
+  }
 
   const resolvedTheme = computed<'light' | 'dark'>(() => {
     if (
