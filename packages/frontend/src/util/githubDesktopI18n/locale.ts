@@ -142,3 +142,9 @@ export const getGitHubDesktopDialogs = (
 ): GitHubDesktopDialogTranslations => {
   return readLocaleData(normalizeLanguage(language)).menu.dialogs
 }
+
+export const getGitHubDesktopMenuRoot = (
+  language: string | null | undefined
+): Record<string, string> => {
+  return readLocaleData(normalizeLanguage(language)).menu.root
+}

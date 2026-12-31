@@ -42,6 +42,10 @@ import {
   buildGitHubDesktopThemePayload
 } from '@/util/githubDesktopTheme'
 import { getGitHubDesktopDialogs } from '@/util/githubDesktopI18n/locale'
+import {
+  buildGitHubDesktopAppMenu,
+  GHD_MENU_EVENT_BY_ID
+} from '@/util/githubDesktopAppMenu'
 
 const props = withDefaults(
   defineProps<{
@@ -65,6 +69,7 @@ const { language, theme } = storeToRefs(preferencesStore)
 
 let isUnmounted = false
 let selectedRepoPathInGhd: string | null = null
+let cachedOsPaths: Record<string, string> = {}
 let activeDrawerResizeCleanup: (() => void) | null = null
 let unlistenOAuthRaw: (() => void) | null = null
 const exchangedOAuthTokens = new Map<string, string>()
@@ -109,6 +114,12 @@ function syncThemeToGhd(): void {
 function syncLocaleToGhd(loc = language.value): void {
   if (!frameLoaded.value) return
   postToGhd('marktextpro-locale-updated', buildGitHubDesktopLocalePayload(loc))
+  postToGhd('app-menu', buildGitHubDesktopAppMenu(loc))
+}
+
+function syncAppMenuToGhd(loc = language.value): void {
+  if (!frameLoaded.value) return
+  postToGhd('app-menu', buildGitHubDesktopAppMenu(loc))
 }
 
 function syncWorkspaceRepoToGhd(): void {
@@ -304,10 +315,13 @@ async function handleGhdInvoke(channel: string, args: unknown[]): Promise<unknow
       await chooseWorkspaceFromCurrentRepo()
       return true
 
-    case 'get-path':
+    case 'get-path': {
+      const key = String(args[0] || 'userData')
+      return cachedOsPaths[key] ?? cachedOsPaths.userData ?? cachedOsPaths.home ?? ''
+    }
     case 'get-app-path':
     case 'get-exec-path':
-      return ''
+      return cachedOsPaths.home ?? ''
 
     case 'is-window-focused':
       return document.hasFocus()
@@ -370,10 +384,22 @@ function onIframeMessage(event: MessageEvent): void {
         void openWorkspaceFolder(args[0])
       }
       break
+    case 'get-app-menu':
+      syncAppMenuToGhd()
+      break
+    case 'execute-menu-item-by-id': {
+      const id = String(args[0] || '')
+      const menuEvent = GHD_MENU_EVENT_BY_ID[id]
+      if (menuEvent) {
+        postToGhd('menu-event', menuEvent)
+      }
+      break
+    }
     case 'renderer-ready':
     case 'set-window-background-color':
       syncThemeToGhd()
       syncLocaleToGhd()
+      syncAppMenuToGhd()
       syncWorkspaceRepoToGhd()
       break
     default:
@@ -386,6 +412,7 @@ function onFrameLoad(): void {
   void nextTick(() => {
     syncThemeToGhd()
     syncLocaleToGhd()
+    syncAppMenuToGhd()
     syncWorkspaceRepoToGhd()
     postToGhd('marktextpro-view-activated')
   })
@@ -446,10 +473,14 @@ onMounted(async () => {
       coreDispatch<Record<string, unknown>>('os.paths').catch(() => ({}))
     ])
     if (base && !isUnmounted) {
+      cachedOsPaths = Object.fromEntries(
+        Object.entries(osPaths || {}).map(([k, v]) => [k, String(v ?? '')])
+      )
       const boot = {
         platform: osPaths?.platform === 'macos' ? 'darwin' : osPaths?.platform || 'darwin',
         arch: osPaths?.arch || 'arm64',
-        paths: osPaths
+        paths: cachedOsPaths,
+        home: cachedOsPaths.home || ''
       }
       iframeSrc.value = `${base}/github-desktop/index.html?boot=${encodeURIComponent(JSON.stringify(boot))}`
     }

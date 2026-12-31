@@ -2669,7 +2669,71 @@ const applyMarkTextProTheme = (payload: MarkTextProThemePayload): void => {
   const nextCss = getAdapterCss(payload)
   if (lastAppliedAdapterCss !== nextCss) {
     lastAppliedAdapterCss = nextCss
-    style.textContent = nextCss
+    style.textContent =
+      nextCss +
+      `
+/* Ensure dialogs (especially Clone Repository) stay usable and scrollable in compact bottom drawer mode */
+body.marktextpro-theme-adapted dialog.clone-repository {
+  max-height: calc(100vh - 16px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+body.marktextpro-theme-adapted dialog.clone-repository > form {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  flex: 1 1 auto !important;
+}
+body.marktextpro-theme-adapted dialog.clone-repository .dialog-content {
+  min-height: 0 !important;
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+body.marktextpro-theme-adapted dialog.clone-repository .clone-github-repository-content {
+  min-height: 0 !important;
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+body.marktextpro-theme-adapted dialog.clone-repository .clone-github-repository-content > .row-component:not(.account-picker-row):not(.local-path-field) {
+  flex: 1 1 auto !important;
+  min-height: 110px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+body.marktextpro-theme-adapted dialog.clone-repository .clone-github-repo {
+  height: auto !important;
+  min-height: 110px !important;
+  max-height: none !important;
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+body.marktextpro-theme-adapted dialog.clone-repository .filter-list-container {
+  min-height: 84px !important;
+  flex: 1 1 auto !important;
+  overflow-y: auto !important;
+}
+body.marktextpro-theme-adapted dialog.clone-repository .list {
+  min-height: 84px !important;
+}
+body.marktextpro-theme-adapted.marktextpro-embedded-drawer dialog.clone-repository .dialog-header,
+body.marktextpro-theme-adapted.marktextpro-embedded-drawer dialog.clone-repository .dialog-footer {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+body.marktextpro-theme-adapted.marktextpro-embedded-drawer dialog.clone-repository .local-path-field {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+body.marktextpro-theme-adapted.marktextpro-embedded-drawer dialog.clone-repository .clone-github-repo {
+  min-height: 96px !important;
+  max-height: 190px !important;
+}
+`
   }
 }
 
